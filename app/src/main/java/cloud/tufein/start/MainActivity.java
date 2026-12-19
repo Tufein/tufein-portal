@@ -249,6 +249,9 @@ public class MainActivity extends Activity {
     }
 
     private void showErrorPage(WebView view, String url) {
+        if (progressBar != null) {
+            progressBar.setVisibility(ProgressBar.GONE);
+        }
         String safeUrl = url == null ? "" : url;
         boolean canRetry = safeUrl.startsWith("http://") || safeUrl.startsWith("https://");
         StringBuilder html = new StringBuilder();
@@ -295,7 +298,12 @@ public class MainActivity extends Activity {
         setIntent(intent);
         if (webView != null && intent != null && Intent.ACTION_VIEW.equals(intent.getAction())
                 && intent.getData() != null) {
-            webView.loadUrl(intent.getData().toString());
+            // Alleen http(s) laden: een externe app mag geen javascript:/file: in de
+            // ingelogde pagina injecteren (zelfde check als in loadFromIntent).
+            String scheme = intent.getData().getScheme();
+            if ("http".equals(scheme) || "https".equals(scheme)) {
+                webView.loadUrl(intent.getData().toString());
+            }
         }
     }
 

@@ -3,6 +3,7 @@
  Kleine WebView-app die `https://start.tufein.cloud/` full-screen opent.
 
 - Package: `cloud.tufein.start`, minSdk 26, targetSdk 36, geen externe dependencies.
+- Roadmap: `ROADMAP.md` · UX-notities: `docs/UX-NOTES.md` · CI: `.github/workflows/android.yml`.
 - Pangolin-login (`app.pangolin.net`) blijft in de app; cookies/DOM-storage staan aan.
 - Dashy-links die in een nieuw tabblad (`target=_blank`) openen, laden in dezelfde WebView.
 - Terugknop gaat terug in de webgeschiedenis; downloads gaan naar de map Downloads.
