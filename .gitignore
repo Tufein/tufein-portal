@@ -1,0 +1,16 @@
+*.iml
+.gradle/
+local.properties
+/.idea/
+build/
+app/build/
+keystore.properties
+*.jks
+*.keystore
+captures/
+.externalNativeBuild/
+.cxx/
+/TufeinStart.apk
+
+*.apk
+.DS_Store

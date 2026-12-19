@@ -1,0 +1,10 @@
+# Line-endings: overal LF, behalve het Windows-wrapper-script.
+* text=auto
+*.bat text eol=crlf
+*.sh text eol=lf
+
+# Binair: nooit line-ending-conversie toepassen.
+*.png binary
+*.apk binary
+*.jks binary
+*.keystore binary

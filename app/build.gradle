@@ -1,0 +1,43 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'cloud.tufein.start'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'cloud.tufein.start'
+        minSdk 26
+        targetSdk 36
+        versionCode 3
+        versionName '1.2'
+    }
+
+    signingConfigs {
+        release {
+            def ks = rootProject.file('keystore.properties')
+            if (ks.exists()) {
+                def p = new Properties()
+                ks.withInputStream { p.load(it) }
+                storeFile rootProject.file(p['storeFile'])
+                storePassword p['storePassword']
+                keyAlias p['keyAlias']
+                keyPassword p['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
