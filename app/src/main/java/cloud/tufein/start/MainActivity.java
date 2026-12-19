@@ -28,6 +28,7 @@ public class MainActivity extends Activity {
     private static final int FILE_CHOOSER_REQUEST_CODE = 1001;
 
     private WebView webView;
+    private WebView popupWebView;
     private ProgressBar progressBar;
     private ValueCallback<Uri[]> filePathCallback;
 
@@ -94,7 +95,9 @@ public class MainActivity extends Activity {
 
             @Override
             public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse errorResponse) {
-                if (request.isForMainFrame() && errorResponse.getStatusCode() >= 500) {
+                int statusCode = errorResponse != null ? errorResponse.getStatusCode() : 0;
+                if (request.isForMainFrame() && statusCode >= 500 && statusCode <= 599
+                        && !request.getUrl().toString().startsWith("data:")) {
                     showErrorPage(view, request.getUrl().toString());
                 }
             }
@@ -111,17 +114,28 @@ public class MainActivity extends Activity {
             public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
                 // Links met target=_blank (Dashy-tegels, Pangolin-login) in dezelfde WebView laden,
                 // zodat cookies en de ingelogde sessie gedeeld blijven.
+                if (popupWebView != null) {
+                    destroyPopup(popupWebView);
+                }
                 WebView popup = new WebView(MainActivity.this);
+                popupWebView = popup;
                 WebSettings popupSettings = popup.getSettings();
                 popupSettings.setJavaScriptEnabled(true);
                 popupSettings.setDomStorageEnabled(true);
                 popupSettings.setSupportMultipleWindows(true);
                 popupSettings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+                popupSettings.setSafeBrowsingEnabled(true);
                 popup.setWebViewClient(new WebViewClient() {
                     @Override
                     public boolean shouldOverrideUrlLoading(WebView popupView, WebResourceRequest request) {
                         view.loadUrl(request.getUrl().toString());
-                        destroyPopup(popupView);
+                        // Popup pas na deze callback opruimen; de hoofd-WebView blijft leidend.
+                        view.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                destroyPopup(popupView);
+                            }
+                        });
                         return true;
                     }
 
@@ -129,7 +143,12 @@ public class MainActivity extends Activity {
                     @Override
                     public boolean shouldOverrideUrlLoading(WebView popupView, String url) {
                         view.loadUrl(url);
-                        destroyPopup(popupView);
+                        view.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                destroyPopup(popupView);
+                            }
+                        });
                         return true;
                     }
                 });
@@ -147,20 +166,24 @@ public class MainActivity extends Activity {
 
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> filePathCallback,
-                                             FileChooserParams fileChooserParams) {
+                                             WebChromeClient.FileChooserParams fileChooserParams) {
                 // Bestandsuploads vanuit Dashy e.d. mogelijk maken.
                 if (MainActivity.this.filePathCallback != null) {
                     MainActivity.this.filePathCallback.onReceiveValue(null);
                     MainActivity.this.filePathCallback = null;
                 }
                 MainActivity.this.filePathCallback = filePathCallback;
+                Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*");
                 try {
-                    Intent intent = fileChooserParams.createIntent();
-                    startActivityForResult(intent, FILE_CHOOSER_REQUEST_CODE);
+                    startActivityForResult(Intent.createChooser(intent, "Bestand kiezen"),
+                            FILE_CHOOSER_REQUEST_CODE);
                     return true;
                 } catch (Exception e) {
                     MainActivity.this.filePathCallback = null;
-                    return false;
+                    filePathCallback.onReceiveValue(null);
+                    return true;
                 }
             }
         });
@@ -202,16 +225,23 @@ public class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == FILE_CHOOSER_REQUEST_CODE && filePathCallback != null) {
-            Uri[] results = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
-            filePathCallback.onReceiveValue(results);
-            filePathCallback = null;
+        if (requestCode == FILE_CHOOSER_REQUEST_CODE) {
+            if (filePathCallback != null) {
+                Uri[] results = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+                filePathCallback.onReceiveValue(results);
+                filePathCallback = null;
+            }
+            return;
         }
+        super.onActivityResult(requestCode, resultCode, data);
     }
 
     /** Popup-WebView netjes opruimen zodra de hoofd-WebView de navigatie heeft overgenomen. */
     private void destroyPopup(WebView popup) {
+        if (popup == null || popup != popupWebView) {
+            return;
+        }
+        popupWebView = null;
         popup.stopLoading();
         popup.setWebChromeClient(null);
         popup.setWebViewClient(new WebViewClient());
@@ -219,19 +249,30 @@ public class MainActivity extends Activity {
     }
 
     private void showErrorPage(WebView view, String url) {
-        String html = "<html><body style=\"background:#06080D;color:#F2F5FA;"
-                + "font-family:sans-serif;text-align:center;padding:48px 24px;\">"
-                + "<h2>Geen verbinding</h2>"
-                + "<p>Kon de pagina niet laden.<br>Controleer je internetverbinding.</p>"
-                + "<p><a style=\"color:#5EEAD4;\" href=\"" + escapeHtml(url) + "\">Opnieuw proberen</a></p>"
-                + "</body></html>";
-        view.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+        String safeUrl = url == null ? "" : url;
+        boolean canRetry = safeUrl.startsWith("http://") || safeUrl.startsWith("https://");
+        StringBuilder html = new StringBuilder();
+        html.append("<html><body style=\"background:#06080D;color:#F2F5FA;")
+                .append("font-family:sans-serif;text-align:center;padding:48px 24px;\">")
+                .append("<h2>Geen verbinding</h2>")
+                .append("<p>Kon de pagina niet laden.<br>Controleer je internetverbinding.</p>");
+        if (canRetry) {
+            html.append("<p><a style=\"color:#5EEAD4;\" href=\"")
+                    .append(escapeHtml(safeUrl))
+                    .append("\">Opnieuw proberen</a></p>");
+        }
+        html.append("</body></html>");
+        view.loadDataWithBaseURL(null, html.toString(), "text/html", "UTF-8", null);
     }
 
     /** Zet een URL veilig neer in HTML: geen aanhalingstekens of hoekhaakjes kunnen breken. */
     private String escapeHtml(String value) {
+        if (value == null) {
+            return "";
+        }
         return value.replace("&", "&amp;")
                 .replace("\"", "&quot;")
+                .replace("'", "&#39;")
                 .replace("<", "&lt;")
                 .replace(">", "&gt;");
     }
@@ -309,6 +350,9 @@ public class MainActivity extends Activity {
         if (filePathCallback != null) {
             filePathCallback.onReceiveValue(null);
             filePathCallback = null;
+        }
+        if (popupWebView != null) {
+            destroyPopup(popupWebView);
         }
         if (webView != null) {
             webView.stopLoading();
