@@ -10,6 +10,16 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Nodig voor `gh release create` bij een tag (standaard GITHUB_TOKEN
+    # is op veel repo's alleen-lezen).
+    permissions:
+      contents: write
+    # Secrets op job-niveau in env zetten: het `secrets`-context is niet
+    # beschikbaar in step-level `if:`-condities (dat maakt de workflow
+    # ongeldig of laat de stappen altijd overslaan).
+    env:
+      KEYSTORE_PROPERTIES: ${{ secrets.KEYSTORE_PROPERTIES }}
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
     steps:
       - uses: actions/checkout@v4
 
@@ -50,32 +60,27 @@ jobs:
       #   KEYSTORE_PROPERTIES = inhoud van keystore.properties
       #   KEYSTORE_BASE64     = base64 van tufein-start-release.jks
       #     (bijv. lokaal: base64 -w0 tufein-start-release.jks)
-      # Zonder deze secrets wordt de release-stap overgeslagen en faalt
-      # de job niet.
+      # Zonder deze secrets wordt de release overgeslagen en faalt de job niet.
       - name: Write signing keystore from secrets
-        if: ${{ secrets.KEYSTORE_PROPERTIES != '' && secrets.KEYSTORE_BASE64 != '' }}
+        if: ${{ env.KEYSTORE_PROPERTIES != '' && env.KEYSTORE_BASE64 != '' }}
         run: |
           printf '%s' "$KEYSTORE_PROPERTIES" > keystore.properties
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > tufein-start-release.jks
-        env:
-          KEYSTORE_PROPERTIES: ${{ secrets.KEYSTORE_PROPERTIES }}
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
 
       - name: Build release APK
-        if: ${{ secrets.KEYSTORE_PROPERTIES != '' && secrets.KEYSTORE_BASE64 != '' }}
+        if: ${{ env.KEYSTORE_PROPERTIES != '' && env.KEYSTORE_BASE64 != '' }}
         run: ./gradlew :app:assembleRelease
 
       - name: Upload release APK
-        if: ${{ secrets.KEYSTORE_PROPERTIES != '' && secrets.KEYSTORE_BASE64 != '' }}
+        if: ${{ env.KEYSTORE_PROPERTIES != '' && env.KEYSTORE_BASE64 != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: app-release
           path: app/build/outputs/apk/release/app-release.apk
 
       # Bij een tag vX.Y ook een GitHub Release met de APK aanmaken.
-      # Vereist geen extra secrets: GITHUB_TOKEN wordt automatisch meegegeven.
       - name: Create GitHub Release for tag
-        if: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.KEYSTORE_PROPERTIES != '' && secrets.KEYSTORE_BASE64 != '' }}
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && env.KEYSTORE_PROPERTIES != '' && env.KEYSTORE_BASE64 != '' }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
             --title "Tufein Start $GITHUB_REF_NAME" \

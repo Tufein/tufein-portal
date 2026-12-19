@@ -1,13 +1,18 @@
 package cloud.tufein.start;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.DownloadManager;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Message;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.webkit.CookieManager;
 import android.webkit.DownloadListener;
 import android.webkit.ValueCallback;
@@ -18,6 +23,8 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import android.widget.FrameLayout;
 import android.widget.ProgressBar;
 import android.widget.Toast;
@@ -26,11 +33,17 @@ public class MainActivity extends Activity {
 
     private static final String START_URL = "https://start.tufein.cloud/";
     private static final int FILE_CHOOSER_REQUEST_CODE = 1001;
+    private static final int DOWNLOAD_PERMISSION_REQUEST_CODE = 2002;
 
     private WebView webView;
     private WebView popupWebView;
     private ProgressBar progressBar;
     private ValueCallback<Uri[]> filePathCallback;
+    // Download die wacht op opslagtoestemming (alleen API 26-28).
+    private String pendingDownloadUrl;
+    private String pendingDownloadUserAgent;
+    private String pendingDownloadDisposition;
+    private String pendingDownloadMimeType;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -55,12 +68,57 @@ public class MainActivity extends Activity {
 
         setContentView(root);
 
+        // Edge-to-edge (Android 15/16 dwingt het af op targetSdk 36): houd de
+        // systeembalken vrij, zodat de progressbalk en webinhoud er niet onder liggen.
+        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View view, WindowInsets insets) {
+                int top = 0;
+                int bottom = 0;
+                int left = 0;
+                int right = 0;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+                    top = bars.top;
+                    bottom = bars.bottom;
+                    left = bars.left;
+                    right = bars.right;
+                } else {
+                    top = insets.getSystemWindowInsetTop();
+                    bottom = insets.getSystemWindowInsetBottom();
+                    left = insets.getSystemWindowInsetLeft();
+                    right = insets.getSystemWindowInsetRight();
+                }
+                view.setPadding(left, top, right, bottom);
+                return insets;
+            }
+        });
+
+        // Predictief terug (API 33+); onBackPressed() blijft de fallback voor API 26-32.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    new OnBackInvokedCallback() {
+                        @Override
+                        public void onBackInvoked() {
+                            if (webView != null && webView.canGoBack()) {
+                                webView.goBack();
+                            } else {
+                                finish();
+                            }
+                        }
+                    });
+        }
+
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
-        settings.setDatabaseEnabled(true);
         settings.setSupportMultipleWindows(true);
-        settings.setJavaScriptCanOpenWindowsAutomatically(true);
+        // Alleen met een gebruikershandeling (tik) een nieuw venster openen;
+        // target=_blank-links blijven via onCreateWindow werken.
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setAllowContentAccess(false);
+        settings.setAllowFileAccess(false);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setDisplayZoomControls(false);
         settings.setUseWideViewPort(true);
@@ -80,16 +138,10 @@ public class MainActivity extends Activity {
                 return handleUrl(request.getUrl().toString());
             }
 
-            @SuppressWarnings("deprecation")
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return handleUrl(url);
-            }
-
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame() && !request.getUrl().toString().startsWith("data:")) {
-                    showErrorPage(view, request.getUrl().toString());
+                    showErrorPage(view, request.getUrl().toString(), false);
                 }
             }
 
@@ -98,7 +150,7 @@ public class MainActivity extends Activity {
                 int statusCode = errorResponse != null ? errorResponse.getStatusCode() : 0;
                 if (request.isForMainFrame() && statusCode >= 500 && statusCode <= 599
                         && !request.getUrl().toString().startsWith("data:")) {
-                    showErrorPage(view, request.getUrl().toString());
+                    showErrorPage(view, request.getUrl().toString(), true);
                 }
             }
         });
@@ -122,27 +174,23 @@ public class MainActivity extends Activity {
                 WebSettings popupSettings = popup.getSettings();
                 popupSettings.setJavaScriptEnabled(true);
                 popupSettings.setDomStorageEnabled(true);
-                popupSettings.setSupportMultipleWindows(true);
+                // Geen geneste vensters: de popup is alleen een doorgeefluik naar de hoofd-WebView.
+                popupSettings.setSupportMultipleWindows(false);
+                popupSettings.setAllowContentAccess(false);
+                popupSettings.setAllowFileAccess(false);
                 popupSettings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
                 popupSettings.setSafeBrowsingEnabled(true);
                 popup.setWebViewClient(new WebViewClient() {
                     @Override
                     public boolean shouldOverrideUrlLoading(WebView popupView, WebResourceRequest request) {
-                        view.loadUrl(request.getUrl().toString());
-                        // Popup pas na deze callback opruimen; de hoofd-WebView blijft leidend.
-                        view.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                destroyPopup(popupView);
-                            }
-                        });
-                        return true;
-                    }
-
-                    @SuppressWarnings("deprecation")
-                    @Override
-                    public boolean shouldOverrideUrlLoading(WebView popupView, String url) {
+                        String url = request.getUrl().toString();
+                        if (!isHttpUrl(url)) {
+                            // Alleen http(s) doorlaten naar de hoofd-WebView; de rest sluiten.
+                            destroyPopup(popupView);
+                            return true;
+                        }
                         view.loadUrl(url);
+                        // Popup pas na deze callback opruimen; de hoofd-WebView blijft leidend.
                         view.post(new Runnable() {
                             @Override
                             public void run() {
@@ -158,9 +206,25 @@ public class MainActivity extends Activity {
                         destroyPopup(popupWindow);
                     }
                 });
-                WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+                Object transportObj = resultMsg != null ? resultMsg.obj : null;
+                if (!(transportObj instanceof WebView.WebViewTransport)) {
+                    destroyPopup(popup);
+                    return false;
+                }
+                WebView.WebViewTransport transport = (WebView.WebViewTransport) transportObj;
                 transport.setWebView(popup);
                 resultMsg.sendToTarget();
+                // Fallback: ruim de popup ook op als de navigatie-callback uitblijft.
+                view.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (popupWebView == popup && popup.getProgress() < 100) {
+                            view.postDelayed(this, 3000);
+                            return;
+                        }
+                        destroyPopup(popup);
+                    }
+                }, 3000);
                 return true;
             }
 
@@ -173,12 +237,10 @@ public class MainActivity extends Activity {
                     MainActivity.this.filePathCallback = null;
                 }
                 MainActivity.this.filePathCallback = filePathCallback;
-                Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
-                intent.addCategory(Intent.CATEGORY_OPENABLE);
-                intent.setType("*/*");
+                // createIntent() respecteert de accept-types en multiple-select van de pagina.
+                Intent intent = Intent.createChooser(fileChooserParams.createIntent(), "Bestand kiezen");
                 try {
-                    startActivityForResult(Intent.createChooser(intent, "Bestand kiezen"),
-                            FILE_CHOOSER_REQUEST_CODE);
+                    startActivityForResult(intent, FILE_CHOOSER_REQUEST_CODE);
                     return true;
                 } catch (Exception e) {
                     MainActivity.this.filePathCallback = null;
@@ -192,31 +254,12 @@ public class MainActivity extends Activity {
             @Override
             public void onDownloadStart(String url, String userAgent, String contentDisposition,
                                         String mimeType, long contentLength) {
-                try {
-                    String fileName = android.webkit.URLUtil.guessFileName(url, contentDisposition, mimeType);
-                    DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
-                    request.setMimeType(mimeType);
-                    String cookies = CookieManager.getInstance().getCookie(url);
-                    if (cookies != null) {
-                        request.addRequestHeader("Cookie", cookies);
-                    }
-                    request.addRequestHeader("User-Agent", userAgent);
-                    request.setDescription("Tufein Start download");
-                    request.setTitle(fileName);
-                    request.setDestinationInExternalPublicDir(
-                            android.os.Environment.DIRECTORY_DOWNLOADS, fileName);
-                    request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-                    DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
-                    dm.enqueue(request);
-                    Toast.makeText(MainActivity.this, "Download gestart", Toast.LENGTH_SHORT).show();
-                } catch (Exception e) {
-                    Toast.makeText(MainActivity.this, "Download kon niet starten", Toast.LENGTH_SHORT).show();
-                }
+                startDownload(url, userAgent, contentDisposition, mimeType);
             }
         });
 
-        if (savedInstanceState != null) {
-            webView.restoreState(savedInstanceState);
+        if (savedInstanceState != null && webView.restoreState(savedInstanceState) != null) {
+            // Herstelde webstaat gebruiken; is die leeg/corrupt, dan alsnog laden.
         } else {
             loadFromIntent(getIntent());
         }
@@ -236,6 +279,74 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
     }
 
+    private void startDownload(String url, String userAgent, String contentDisposition, String mimeType) {
+        // Android 8/9 (API 26-28) vereist WRITE_EXTERNAL_STORAGE voor de openbare Downloads-map;
+        // vanaf API 29 is dat niet meer nodig.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                != PackageManager.PERMISSION_GRANTED) {
+            pendingDownloadUrl = url;
+            pendingDownloadUserAgent = userAgent;
+            pendingDownloadDisposition = contentDisposition;
+            pendingDownloadMimeType = mimeType;
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
+                    DOWNLOAD_PERMISSION_REQUEST_CODE);
+            return;
+        }
+        enqueueDownload(url, userAgent, contentDisposition, mimeType);
+    }
+
+    private void enqueueDownload(String url, String userAgent, String contentDisposition, String mimeType) {
+        try {
+            String fileName = android.webkit.URLUtil.guessFileName(url, contentDisposition, mimeType);
+            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
+            request.setMimeType(mimeType);
+            String cookies = sanitizeHeader(CookieManager.getInstance().getCookie(url));
+            if (cookies != null) {
+                request.addRequestHeader("Cookie", cookies);
+            }
+            String agent = sanitizeHeader(userAgent);
+            if (agent != null) {
+                request.addRequestHeader("User-Agent", agent);
+            }
+            request.setDescription("Tufein Start download");
+            request.setTitle(fileName);
+            request.setDestinationInExternalPublicDir(
+                    android.os.Environment.DIRECTORY_DOWNLOADS, fileName);
+            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            dm.enqueue(request);
+            Toast.makeText(MainActivity.this, "Download gestart", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(MainActivity.this, "Download kon niet starten", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** Verwijder CR/LF uit headervarden, zodat geen header-injectie kan ontstaan. */
+    private String sanitizeHeader(String value) {
+        return value == null ? null : value.replace("\r", "").replace("\n", "");
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == DOWNLOAD_PERMISSION_REQUEST_CODE) {
+            boolean granted = grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (granted && pendingDownloadUrl != null) {
+                enqueueDownload(pendingDownloadUrl, pendingDownloadUserAgent,
+                        pendingDownloadDisposition, pendingDownloadMimeType);
+            } else if (pendingDownloadUrl != null) {
+                Toast.makeText(this, "Download kon niet starten: geen opslagtoestemming",
+                        Toast.LENGTH_SHORT).show();
+            }
+            pendingDownloadUrl = null;
+            pendingDownloadUserAgent = null;
+            pendingDownloadDisposition = null;
+            pendingDownloadMimeType = null;
+        }
+    }
+
     /** Popup-WebView netjes opruimen zodra de hoofd-WebView de navigatie heeft overgenomen. */
     private void destroyPopup(WebView popup) {
         if (popup == null || popup != popupWebView) {
@@ -248,7 +359,7 @@ public class MainActivity extends Activity {
         popup.destroy();
     }
 
-    private void showErrorPage(WebView view, String url) {
+    private void showErrorPage(WebView view, String url, boolean serverError) {
         if (progressBar != null) {
             progressBar.setVisibility(ProgressBar.GONE);
         }
@@ -256,9 +367,14 @@ public class MainActivity extends Activity {
         boolean canRetry = safeUrl.startsWith("http://") || safeUrl.startsWith("https://");
         StringBuilder html = new StringBuilder();
         html.append("<html><body style=\"background:#06080D;color:#F2F5FA;")
-                .append("font-family:sans-serif;text-align:center;padding:48px 24px;\">")
-                .append("<h2>Geen verbinding</h2>")
-                .append("<p>Kon de pagina niet laden.<br>Controleer je internetverbinding.</p>");
+                .append("font-family:sans-serif;text-align:center;padding:48px 24px;\">");
+        if (serverError) {
+            html.append("<h2>Serverprobleem</h2>")
+                    .append("<p>De server gaf een fout (HTTP 5xx).<br>Probeer het zo opnieuw.</p>");
+        } else {
+            html.append("<h2>Geen verbinding</h2>")
+                    .append("<p>Kon de pagina niet laden.<br>Controleer je internetverbinding.</p>");
+        }
         if (canRetry) {
             html.append("<p><a style=\"color:#5EEAD4;\" href=\"")
                     .append(escapeHtml(safeUrl))
@@ -284,7 +400,7 @@ public class MainActivity extends Activity {
     private void loadFromIntent(Intent intent) {
         if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction())) {
             Uri data = intent.getData();
-            if (data != null && ("http".equals(data.getScheme()) || "https".equals(data.getScheme()))) {
+            if (isAllowedStartUri(data)) {
                 webView.loadUrl(data.toString());
                 return;
             }
@@ -298,24 +414,59 @@ public class MainActivity extends Activity {
         setIntent(intent);
         if (webView != null && intent != null && Intent.ACTION_VIEW.equals(intent.getAction())
                 && intent.getData() != null) {
-            // Alleen http(s) laden: een externe app mag geen javascript:/file: in de
-            // ingelogde pagina injecteren (zelfde check als in loadFromIntent).
-            String scheme = intent.getData().getScheme();
-            if ("http".equals(scheme) || "https".equals(scheme)) {
+            // Alleen toegestane start-URL's laden: een externe app mag geen
+            // javascript:/file: of een vreemde host in de ingelogde sessie injecteren.
+            if (isAllowedStartUri(intent.getData())) {
                 webView.loadUrl(intent.getData().toString());
             }
         }
     }
 
+    /**
+     * Start- en intent-URL's zijn alleen toegestaan als https naar tufein.cloud of een
+     * subdomein daarvan. Voorkomt dat een andere app een vreemde pagina (of een
+     * javascript:/file:-URL) in de ingelogde sessie injecteert.
+     */
+    private boolean isAllowedStartUri(Uri uri) {
+        if (uri == null || !"https".equalsIgnoreCase(uri.getScheme())) {
+            return false;
+        }
+        String host = uri.getHost();
+        return host != null && (host.equalsIgnoreCase("tufein.cloud")
+                || host.toLowerCase().endsWith(".tufein.cloud"));
+    }
+
+    private boolean isHttpUrl(String url) {
+        if (url == null) {
+            return false;
+        }
+        String lower = url.toLowerCase();
+        return lower.startsWith("https://") || lower.startsWith("http://");
+    }
+
     private boolean handleUrl(String url) {
-        if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("about:")) {
+        if (url == null) {
+            return true;
+        }
+        String scheme;
+        try {
+            scheme = Uri.parse(url).getScheme();
+        } catch (Exception e) {
+            return true;
+        }
+        String safeScheme = scheme == null ? "" : scheme.toLowerCase();
+        if ("https".equals(safeScheme) || "http".equals(safeScheme) || "about".equals(safeScheme)) {
             return false; // in de WebView houden (Dashy + Pangolin-login)
         }
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-        } catch (Exception ignored) {
-            // geen app voor dit schema: negeren
+        if ("mailto".equals(safeScheme) || "tel".equals(safeScheme) || "sms".equals(safeScheme)) {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            } catch (Exception ignored) {
+                Toast.makeText(this, "Geen app gevonden voor deze link", Toast.LENGTH_SHORT).show();
+            }
         }
+        // Alle andere schema's (file:, content:, intent:, javascript:, data: en custom
+        // deep links) bewust blokkeren: webinhoud mag niet ongevraagd apps starten.
         return true;
     }
 
@@ -363,6 +514,9 @@ public class MainActivity extends Activity {
             destroyPopup(popupWebView);
         }
         if (webView != null) {
+            if (webView.getParent() instanceof ViewGroup) {
+                ((ViewGroup) webView.getParent()).removeView(webView);
+            }
             webView.stopLoading();
             webView.setWebChromeClient(null);
             webView.setWebViewClient(new WebViewClient());

@@ -13,4 +13,10 @@ captures/
 /TufeinStart.apk
 
 *.apk
+*.aab
+*.p12
+*.pfx
+*.pem
+*.hprof
+.kotlin/
 .DS_Store

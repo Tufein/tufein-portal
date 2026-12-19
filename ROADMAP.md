@@ -2,8 +2,11 @@
 
 Laatst bijgewerkt: 2026-12-19
 **Status: P0 is uitgevoerd in v1.2** (`versionCode 3`). Git-repo geïnitialiseerd en
-gecommit (`6174033`, `912d406`); CI-workflow toegevoegd. Eerste push wacht op een
-remote-URL. Package `cloud.tufein.start` · minSdk 26 · targetSdk 36 ·
+gecommit (`6174033`, `912d406`, `add6e36`); CI-workflow toegevoegd. Eerste push wacht op een
+remote-URL. Auditronde (explore-review) verwerkt: `allowBackup="false"`, `handleUrl`-allowlist
+(alleen mailto/tel/sms extern), start-URL's alleen https naar `*.tufein.cloud`, edge-to-edge
+insets, predictive back (API 33+), downloadtoestemming op API 26-28, duidelijke
+signing-foutmelding, CI-secrets via job-env i.p.v. step-`if:`. Toestelverificatie staat nog open. Package `cloud.tufein.start` · minSdk 26 · targetSdk 36 ·
 één Java-klasse `app/src/main/java/cloud/tufein/start/MainActivity.java` ·
 framework-only (geen androidx/externe dependencies).
 
@@ -191,8 +194,9 @@ robuustere links. Framework-only waar mogelijk.
 - [ ] Foutoverlay met 48dp-knoppen, verdwijnt bij herladen.
 - [ ] Pull-to-reload (of gedocumenteerde dependency-beslissing).
 - [ ] Progressbalk 4dp, accentkleur, contentDescription.
-- [ ] Edge-to-edge gecontroleerd op Android 15/16.
-- [ ] Predictive back werkt op 33+ en legacy back op 26–32.
+- [x] Edge-to-edge-insets geïmplementeerd (systeembalken-padding; toestelverificatie Android 15/16 open).
+- [x] Predictive back geïmplementeerd op 33+ met legacy `onBackPressed`-fallback (toestelverificatie open).
+- [x] Downloads: `WRITE_EXTERNAL_STORAGE` (maxSdk 28) + runtime-aanvraag op API 26-28; vanaf API 29 geen toestemming nodig.
 - [ ] Pangolin-login en Dashy-tegels blijven onaangetast.
 
 ### Risico's P1

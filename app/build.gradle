@@ -20,10 +20,17 @@ android {
             if (ks.exists()) {
                 def p = new Properties()
                 ks.withInputStream { p.load(it) }
-                storeFile rootProject.file(p['storeFile'])
+                def store = p['storeFile'] ? rootProject.file(p['storeFile']) : null
+                if (store == null || !store.exists()) {
+                    throw new GradleException("Keystore ontbreekt: ${p['storeFile']} niet gevonden. Release kan niet gesigneerd worden.")
+                }
+                storeFile store
                 storePassword p['storePassword']
                 keyAlias p['keyAlias']
                 keyPassword p['keyPassword']
+            } else if (gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }) {
+                // Duidelijke fout i.p.v. een cryptische AGP-melding; debug-builds blijven werken.
+                throw new GradleException("keystore.properties ontbreekt; release kan niet gesigneerd worden.")
             }
         }
     }
