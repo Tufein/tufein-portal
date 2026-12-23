@@ -2,8 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Universal links: https://start.tufein.cloud/... opent in Tufein Portal.
-	     Hiervoor moet de server het AASA-bestand serveren (zie ios/README.md). -->
+	<!-- BEWUSTE NIET GEKOPPELD in het Xcode-project:
+	     de associated-domains-entitlement kan een gratis (sideload-)certificaat
+	     niet signeren en laat signers zoals AltStore/Sideloadly falen.
+	     Alleen opnieuw koppelen (CODE_SIGN_ENTITLEMENTS in de build settings)
+	     als je met een betaald team tekent én de AASA op de server staat
+	     (zie ios/README.md). -->
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>applinks:start.tufein.cloud</string>

@@ -41,6 +41,13 @@ Bundle-ID is `cloud.tufein.portal`. Pas je die aan, pas dan ook de AASA hieronde
 
 ## Universal links (AASA)
 
+> **Let op:** `TufeinPortal.entitlements` (met `applinks:`) is bewust **niet**
+> gekoppeld in het Xcode-project. Een gratis/sideload-certificaat kan de
+> associated-domains-entitlement niet signeren en signers (AltStore,
+> Sideloadly) weigeren de app dan. Koppel het bestand pas opnieuw via
+> `CODE_SIGN_ENTITLEMENTS` als je met een betaald team tekent én de AASA
+> hieronder op de server staat.
+
 De app staat klaar om links naar `https://start.tufein.cloud/...` te openen,
 maar iOS stuurt zo'n link pas naar de app als de server een AASA-bestand
 serveert. Dat hoort op de Homarr-hosting thuis, niet in deze repo:
