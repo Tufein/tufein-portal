@@ -7,6 +7,9 @@ extension Color {
     static let portalBackground = Color(red: 6.0 / 255.0, green: 8.0 / 255.0, blue: 13.0 / 255.0)
     static let portalPanel = Color(red: 11.0 / 255.0, green: 16.0 / 255.0, blue: 24.0 / 255.0)
     static let portalAccent = Color(red: 94.0 / 255.0, green: 234.0 / 255.0, blue: 212.0 / 255.0)
+    static let portalCyan = Color(red: 56.0 / 255.0, green: 189.0 / 255.0, blue: 248.0 / 255.0)
+    static let portalSun = Color(red: 255.0 / 255.0, green: 209.0 / 255.0, blue: 102.0 / 255.0)
+    static let portalRose = Color(red: 255.0 / 255.0, green: 143.0 / 255.0, blue: 163.0 / 255.0)
     static let portalText = Color(red: 242.0 / 255.0, green: 245.0 / 255.0, blue: 250.0 / 255.0)
     static let portalMuted = Color(red: 184.0 / 255.0, green: 194.0 / 255.0, blue: 212.0 / 255.0)
 }
@@ -53,10 +56,12 @@ struct ContentView: View {
 
             if webState.loadFailed {
                 errorOverlay
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.portalBackground)
+        .animation(.easeOut(duration: 0.25), value: webState.loadFailed)
         .preferredColorScheme(.dark)
         .onOpenURL { url in
             // Universal link vanaf een andere app: alleen eigen https-domein.
@@ -70,7 +75,7 @@ struct ContentView: View {
         }
     }
 
-    /// Dunne laadlijn bovenaan, zelfde idee als de Android-progressbalk.
+    /// Dunne laadlijn bovenaan in het portalverloop teal → cyaan.
     @ViewBuilder
     private var progressBar: some View {
         if webState.progress < 1 {
@@ -78,56 +83,144 @@ struct ContentView: View {
                 GeometryReader { geometry in
                     ZStack(alignment: .leading) {
                         Rectangle()
-                            .fill(Color.white.opacity(0.08))
+                            .fill(Color.white.opacity(0.10))
                         Rectangle()
-                            .fill(Color.portalAccent)
+                            .fill(LinearGradient(
+                                colors: [.portalAccent, .portalCyan],
+                                startPoint: .leading,
+                                endPoint: .trailing))
                             .frame(width: geometry.size.width * min(webState.progress, 1))
+                            .shadow(color: Color.portalAccent.opacity(0.55), radius: 4, y: 1)
                     }
                 }
-                .frame(height: 3)
+                .frame(height: 4)
                 Spacer()
             }
             .accessibilityLabel("Pagina laden")
+            .accessibilityValue("\(Int(webState.progress * 100)) procent")
         }
     }
 
-    /// Native foutscherm zodra een laadpoging mislukt (geen kale HTML-link).
-    private var errorOverlay: some View {
-        VStack(spacing: 20) {
-            Image(systemName: "wifi.slash")
-                .font(.system(size: 44, weight: .semibold))
-                .foregroundStyle(Color.portalAccent)
+    /// Klein portalmerk: de vier Homarr-tegels uit het app-icoon, in een zachte cirkel.
+    private var portalMark: some View {
+        ZStack {
+            Circle()
+                .fill(Color.portalPanel)
+                .overlay(
+                    Circle()
+                        .stroke(Color.portalAccent.opacity(0.35), lineWidth: 1))
+                .shadow(color: Color.portalAccent.opacity(0.22), radius: 18, y: 8)
 
-            Text("Geen verbinding")
-                .font(.title3.weight(.bold))
-                .foregroundStyle(Color.portalText)
-
-            Text("Kon de pagina niet laden. Controleer je internetverbinding en probeer het opnieuw.")
-                .font(.body)
-                .foregroundStyle(Color.portalMuted)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 320)
-
-            Button("Opnieuw proberen") {
-                webState.loadFailed = false
-                webState.reloadLast()
+            VStack(spacing: 6) {
+                HStack(spacing: 6) {
+                    portalTile(Color.portalAccent)
+                    portalTile(Color.portalText)
+                }
+                HStack(spacing: 6) {
+                    portalTile(Color.portalSun)
+                    portalTile(Color.portalRose)
+                }
             }
-            .font(.headline)
-            .foregroundStyle(Color(red: 6.0 / 255.0, green: 35.0 / 255.0, blue: 31.0 / 255.0))
-            .frame(maxWidth: 280, minHeight: 50)
-            .background(Color.portalAccent, in: RoundedRectangle(cornerRadius: 14))
-
-            Button("Startpagina") {
-                webState.loadFailed = false
-                webState.loadHome()
-            }
-            .font(.body.weight(.semibold))
-            .foregroundStyle(Color.portalAccent)
-            .frame(minHeight: 48)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.portalBackground.ignoresSafeArea())
+        .frame(width: 112, height: 112)
+        .accessibilityHidden(true)
+    }
+
+    private func portalTile(_ color: Color) -> some View {
+        RoundedRectangle(cornerRadius: 7)
+            .fill(color)
+            .frame(width: 24, height: 24)
+    }
+
+    /// Native foutscherm zodra een laadpoging mislukt (geen kale HTML-link):
+    /// rustig verloop met een zachte teal-gloed, portalmerk en twee echte knoppen.
+    private var errorOverlay: some View {
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 17.0 / 255.0, green: 28.0 / 255.0, blue: 48.0 / 255.0), // #111C30
+                    Color.portalPanel,
+                    Color.portalBackground,
+                ],
+                startPoint: .top,
+                endPoint: .bottom)
+                .ignoresSafeArea()
+
+            // Zachte gloed achter het merk, zelfde sfeer als het icoon.
+            Circle()
+                .fill(Color.portalAccent.opacity(0.14))
+                .frame(width: 280, height: 280)
+                .blur(radius: 60)
+                .offset(y: -120)
+                .accessibilityHidden(true)
+
+            VStack(spacing: 0) {
+                portalMark
+
+                Text("Geen verbinding")
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(Color.portalText)
+                    .padding(.top, 28)
+
+                Text("Kon de pagina niet laden. Controleer je wifi of mobiele data — je login blijft gewoon staan.")
+                    .font(.body)
+                    .foregroundStyle(Color.portalMuted)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(4)
+                    .frame(maxWidth: 320)
+                    .padding(.top, 12)
+
+                Text(PortalConfig.startURL.host ?? "start.tufein.cloud")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(Color.portalMuted.opacity(0.75))
+                    .padding(.top, 10)
+
+                Button {
+                    webState.loadFailed = false
+                    webState.reloadLast()
+                } label: {
+                    Text("Opnieuw proberen")
+                        .font(.headline)
+                        .foregroundStyle(Color(red: 6.0 / 255.0, green: 35.0 / 255.0, blue: 31.0 / 255.0))
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                        .background(
+                            LinearGradient(
+                                colors: [.portalAccent, .portalCyan],
+                                startPoint: .leading,
+                                endPoint: .trailing),
+                            in: RoundedRectangle(cornerRadius: 16))
+                        .shadow(color: Color.portalAccent.opacity(0.35), radius: 12, y: 6)
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: 340)
+                .padding(.top, 32)
+
+                Button {
+                    webState.loadFailed = false
+                    webState.loadHome()
+                } label: {
+                    Text("Naar startpagina")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.portalAccent)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(Color.portalAccent.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16)
+                                .stroke(Color.portalAccent.opacity(0.45), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: 340)
+                .padding(.top, 12)
+
+                Text("Tufein Portal")
+                    .font(.caption.weight(.semibold))
+                    .tracking(1.5)
+                    .foregroundStyle(Color.portalMuted.opacity(0.55))
+                    .padding(.top, 36)
+            }
+            .padding(.horizontal, 32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }
 
@@ -158,6 +251,7 @@ struct WebViewRepresentable: UIViewRepresentable {
 
         // Pull-to-refresh om de pagina te herladen.
         let refresher = UIRefreshControl()
+        refresher.tintColor = UIColor(Color.portalAccent)
         refresher.addTarget(context.coordinator,
                             action: #selector(Coordinator.pullToReload(_:)),
                             for: .valueChanged)

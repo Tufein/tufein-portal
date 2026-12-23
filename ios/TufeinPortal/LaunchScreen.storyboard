@@ -15,7 +15,24 @@
                     <view key="view" contentMode="scaleToFill" id="Ze5-6b-2t3">
                         <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <subviews>
+                            <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFill" horizontalHuggingPriority="251" verticalHuggingPriority="251" image="LaunchLogo" translatesAutoresizingMaskIntoConstraints="NO" id="Lau-nc-hLgo">
+                                <rect key="frame" x="136.5" y="366" width="120" height="120"/>
+                                <userDefinedRuntimeAttributes>
+                                    <userDefinedRuntimeAttribute type="number" keyPath="layer.cornerRadius">
+                                        <real key="value" value="27"/>
+                                    </userDefinedRuntimeAttribute>
+                                    <userDefinedRuntimeAttribute type="boolean" keyPath="layer.masksToBounds" value="YES"/>
+                                </userDefinedRuntimeAttributes>
+                            </imageView>
+                        </subviews>
                         <color key="backgroundColor" red="0.02352941176" green="0.03137254902" blue="0.05098039216" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+                        <constraints>
+                            <constraint firstItem="Lau-nc-hLgo" firstAttribute="width" secondItem="Lau-nc-hLgo" secondAttribute="width" constant="120" id="Lau-wd-120"/>
+                            <constraint firstItem="Lau-nc-hLgo" firstAttribute="height" secondItem="Lau-nc-hLgo" secondAttribute="height" constant="120" id="Lau-hg-120"/>
+                            <constraint firstItem="Lau-nc-hLgo" firstAttribute="centerX" secondItem="Ze5-6b-2t3" secondAttribute="centerX" id="Lau-cx-001"/>
+                            <constraint firstItem="Lau-nc-hLgo" firstAttribute="centerY" secondItem="Ze5-6b-2t3" secondAttribute="centerY" id="Lau-cy-001"/>
+                        </constraints>
                         <viewLayoutGuide key="safeArea" id="6Tk-OE-BBY"/>
                     </view>
                 </viewController>
@@ -25,6 +42,7 @@
         </scene>
     </scenes>
     <resources>
+        <image name="LaunchLogo" width="1024" height="1024"/>
         <systemColor name="systemBackgroundColor">
             <color white="1" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
         </systemColor>

@@ -18,8 +18,10 @@ SwiftUI + WKWebView, geen externe dependencies. Deployment target iOS 17.
   iOS-deelblad naar Bestanden/waar je maar wilt.
 - **Bestandsuploads** werken direct uit de doos (WKWebView toont de
   systeemkiezer voor foto's en bestanden).
-- **Pull-to-refresh** om te herladen, dunne laadlijn bovenaan, en een natief
-  foutscherm ("Opnieuw proberen" / "Startpagina") als laden mislukt.
+- **Pull-to-refresh** om te herladen (teal spinner), dunne laadlijn bovenaan
+  in het portalverloop, en een natief foutscherm met portalmerk, zachte gloed
+  en twee knoppen ("Opnieuw proberen" / "Naar startpagina") als laden mislukt.
+- **Launchescreen** met het echte app-icoon gecentreerd op `#06080D`.
 
 Bewust anders dan Android: HTTP 5xx toont Homarr's eigen foutpagina (WKWebView
 heeft daar geen aparte terugkoppeling voor), en er is geen aparte
@@ -87,7 +89,7 @@ TestFlight met je eigen team.
 | `TufeinPortal/TufeinPortalApp.swift` | App-entrypoint |
 | `TufeinPortal/ContentView.swift` | WebView, laadlijn, foutscherm, downloads |
 | `TufeinPortal/PortalConfig.swift` | Naam, start-URL, URL-beleid |
-| `TufeinPortal/Assets.xcassets` | App-icoon (1024) + accentkleur |
-| `TufeinPortal/LaunchScreen.storyboard` | Donker launchescreen (#06080D) |
+| `TufeinPortal/Assets.xcassets` | App-icoon (1024), launchescreen-beeld (`LaunchLogo`, zelfde PNG) + accentkleur |
+| `TufeinPortal/LaunchScreen.storyboard` | Donker launchescreen (#06080D) met gecentreerd icoon |
 | `TufeinPortal/TufeinPortal.entitlements` | Universal links (applinks) |
 | `TufeinPortal/PrivacyInfo.xcprivacy` | Privacy-manifest (geen tracking/data) |
