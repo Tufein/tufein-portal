@@ -230,6 +230,38 @@ struct ContentView: View {
 struct WebViewRepresentable: UIViewRepresentable {
     @ObservedObject var state: WebState
 
+    /// Forceer een brede desktop-viewport (1280px), zodat Homarr op de iPhone
+    /// altijd de desktop-layout gebruikt: tegels zijn dan vrij te schikken en
+    /// te resizen zoals op een computer. De pagina schaalt mee op het scherm;
+    /// pinchen om te zoomen blijft werken. Een MutationObserver herstelt de
+    /// viewport als de pagina later zelf een andere meta-viewport zet
+    /// (Next.js/Homarr doet dat), en stopt na 5 seconden vanzelf.
+    private static let desktopViewportScript = """
+    (function () {
+      var desired = 'width=1280, initial-scale=1';
+      function fix() {
+        var m = document.querySelector('meta[name="viewport"]');
+        if (!m) {
+          if (!document.head) return;
+          m = document.createElement('meta');
+          m.name = 'viewport';
+          document.head.appendChild(m);
+        }
+        if (m.getAttribute('content') !== desired) {
+          m.setAttribute('content', desired);
+        }
+      }
+      function apply() { fix(); window.dispatchEvent(new Event('resize')); }
+      document.addEventListener('DOMContentLoaded', apply);
+      window.addEventListener('load', apply);
+      var obs = new MutationObserver(function () { fix(); });
+      if (document.documentElement) {
+        obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['content'] });
+      }
+      setTimeout(function () { obs.disconnect(); apply(); }, 5000);
+    })();
+    """
+
     func makeCoordinator() -> Coordinator {
         Coordinator(state: state)
     }
@@ -242,6 +274,12 @@ struct WebViewRepresentable: UIViewRepresentable {
         // Geen automatische pop-ups; target=_blank gaat via de coordinator
         // naar dezelfde WebView (sessie blijft gedeeld).
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        // Desktop-viewport: Homarr toont op de iPhone de desktop-layout, zodat
+        // het dashboard vrij te schikken en te resizen is (zie script hierboven).
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: Self.desktopViewportScript,
+                         injectionTime: .atDocumentStart,
+                         forMainFrameOnly: true))
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = context.coordinator

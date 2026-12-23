@@ -10,6 +10,10 @@ SwiftUI + WKWebView, geen externe dependencies. Deployment target iOS 17.
   standaard data store; cookies staan ook na herstart nog.
 - **Homarr-tegels die in een nieuw tabblad openen** (`target=_blank`) laden in
   dezelfde WebView, met behouden sessie.
+- **Desktop-layout op de iPhone**: de WebView zet de viewport op 1280px, zodat
+  Homarr altijd de desktop-layout toont en je tegels op je telefoon vrij kunt
+  schikken/resizen zoals op je pc. De pagina schaalt mee op het scherm, dus
+  tegels zijn kleiner — pinchen om te zoomen werkt gewoon.
 - **Alleen mail/bel/sms-links** gaan naar een externe app; alle andere
   schema's worden geblokkeerd.
 - **Externe startlinks** (universal links) alleen als https naar
