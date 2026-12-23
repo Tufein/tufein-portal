@@ -2,15 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- BEWUSTE NIET GEKOPPELD in het Xcode-project:
-	     de associated-domains-entitlement kan een gratis (sideload-)certificaat
-	     niet signeren en laat signers zoals AltStore/Sideloadly falen.
-	     Alleen opnieuw koppelen (CODE_SIGN_ENTITLEMENTS in de build settings)
-	     als je met een betaald team tekent én de AASA op de server staat
-	     (zie ios/README.md). -->
-	<key>com.apple.developer.associated-domains</key>
-	<array>
-		<string>applinks:start.tufein.cloud</string>
-	</array>
+	<!-- BEWUST LEEG: geen associated-domains. Een gratis (sideload-)certificaat
+	     kan die entitlement niet signeren en iOS weigert de app dan met
+	     "integrity could not be verified". Pas met een betaald team + AASA
+	     op de server hier applinks:start.tufein.cloud terugzetten. -->
 </dict>
 </plist>
