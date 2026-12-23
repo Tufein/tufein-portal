@@ -1,6 +1,13 @@
 # ROADMAP Tufein Start
 
-Laatst bijgewerkt: 2026-12-19
+Laatst bijgewerkt: 2026-12-23
+**Update 2026-12-23**: hernoemd van Tufein Start naar **Tufein Portal** (Android
+1.3 / `versionCode 4`; package `cloud.tufein.start` bewust ongewijzigd, zodat
+bestaande installaties updaten met behoud van login). Nieuw icoon in
+`brand/app-icon.svg`. Startpunt is nu **Homarr** (vervangt Dashy op
+`start.tufein.cloud`). Nieuw: iOS-app in `ios/` (SwiftUI/WKWebView, bundle
+`cloud.tufein.portal`, zelfde URL-beleid en foutscherm; CI-compile-check in
+`.github/workflows/ios.yml`). Dashy-vermeldingen hieronder zijn historisch.
 **Status: P0 is uitgevoerd in v1.2** (`versionCode 3`). Git-repo geïnitialiseerd en
 gecommit (`6174033`, `912d406`, `add6e36`); CI-workflow toegevoegd. Eerste push wacht op een
 remote-URL. Auditronde (explore-review) verwerkt: `allowBackup="false"`, `handleUrl`-allowlist

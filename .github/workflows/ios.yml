@@ -1,0 +1,55 @@
+name: iOS build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - "brand/**"
+      - ".github/workflows/ios.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+      - "brand/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      # Unsigned build: bewijst dat de code compileert en levert een .ipa
+      # die je zelf moet signeren/sideloaden (AltStore, Sideloadly e.d.) of
+      # met je eigen certificaat opnieuw moet signeren voor TestFlight.
+      - name: Build Tufein Portal (unsigned)
+        run: >
+          xcodebuild -project ios/TufeinPortal.xcodeproj
+          -scheme TufeinPortal
+          -configuration Release
+          -destination 'generic/platform=iOS'
+          CODE_SIGNING_ALLOWED=NO
+          CODE_SIGNING_REQUIRED=NO
+          build
+
+      - name: Package unsigned IPA
+        run: |
+          APP=$(find "$HOME/Library/Developer/Xcode/DerivedData" -path '*Release-iphoneos/TufeinPortal.app' -type d | head -n 1)
+          echo "App: $APP"
+          test -n "$APP"
+          rm -rf Payload TufeinPortal-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry TufeinPortal-unsigned.ipa Payload
+          ls -lh TufeinPortal-unsigned.ipa
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: TufeinPortal-unsigned-ipa
+          path: TufeinPortal-unsigned.ipa
+          if-no-files-found: error

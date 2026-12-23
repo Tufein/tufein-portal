@@ -11,9 +11,14 @@ captures/
 .externalNativeBuild/
 .cxx/
 /TufeinStart.apk
+/TufeinPortal.apk
+xcuserdata/
+*.xcuserstate
+*.xccheckout
 
 *.apk
 *.aab
+*.ipa
 *.p12
 *.pfx
 *.pem

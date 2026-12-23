@@ -1,4 +1,4 @@
-# UX-notities — Tufein Start
+# UX-notities — Tufein Portal
 
 Beoordeeld op `MainActivity.java` (foutpagina-HTML in `onReceivedError`,
 3dp-progressbalk, Toasts) en `res/values/themes.xml` (donker:
@@ -22,7 +22,7 @@ hier houden dat zo.
 4. **Edge-to-edge (Android 15/16, targetSdk 36).** Het systeem dwingt
    edge-to-edge af; de WebView loopt dan onder status- en navigatiebalk.
    De thema-kleuren (`statusBarColor`/`navigationBarColor`) matchen al met
-   `#06080D`/`#0B1018`, maar zonder `WindowInsets`-padding kan Dashy-content
+   `#06080D`/`#0B1018`, maar zonder `WindowInsets`-padding kan Homarr-content
    achter de systeembalk verdwijnen. Dit moet op een echt toestel geverifieerd
    worden (zie ROADMAP P1).
 5. **Geen witte laadflits** — goed: `windowBackground` is al `#06080D`, dus
@@ -57,7 +57,7 @@ tegelijk de bestaande (ongescape'de URL-)HTML-injectie in de foutpagina.
   zonder eigen toolbar).
 
 ### 3. Edge-to-edge verifiëren (P1, alleen testen + evt. insets)
-Op Android 15/16-toestel/emulator controleren of Dashy-inhoud achter
+Op Android 15/16-toestel/emulator controleren of Homarr-inhoud achter
 statusbalk kruipt. Zo ja: `root.setOnApplyWindowInsetsListener` met
 `ViewCompat`-vrije framework-insets (`android.view.WindowInsets`, API 30+
 beschikbaar op minSdk 26-apparaten ≥30) en alleen top/bottom-padding op de
@@ -68,7 +68,7 @@ root zetten. Kleuren blijven ongewijzigd.
 - Full-screen WebView zonder eigen toolbar/URL-balk — dat is de app.
 - `windowBackground #06080D` (voorkomt witte flits) en bestaande thema-kleuren.
 - Toasts voor downloads.
-- Geen laadscherm-animatie/splash-vertraging: Dashy moet direct laden;
+- Geen laadscherm-animatie/splash-vertraging: Homarr moet direct laden;
   de progressbalk volstaat.
 - Geen pull-to-refresh in dit stadium (zie ROADMAP P1 — vergt een
   framework-SwipeRefreshLayout-equivalent of een dependencybesluit).
@@ -79,6 +79,6 @@ root zetten. Kleuren blijven ongewijzigd.
 - [ ] Overlay verdwijnt automatisch zodra een pagina begint te laden.
 - [ ] Progressbalk is 4dp, `#5EEAD4`, met contentDescription.
 - [ ] Geen witte flits bij opstarten (ongewijzigd theme).
-- [ ] Edge-to-edge gecontroleerd op Android 15/16; Dashy-inhoud nergens
+- [ ] Edge-to-edge gecontroleerd op Android 15/16; Homarr-inhoud nergens
       achter systeembalk verborgen.
-- [ ] Pangolin-login en Dashy (`target=_blank`) blijven onaangetast werken.
+- [ ] Pangolin-login en Homarr (`target=_blank`) blijven onaangetast werken.

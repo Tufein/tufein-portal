@@ -164,7 +164,7 @@ public class MainActivity extends Activity {
 
             @Override
             public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
-                // Links met target=_blank (Dashy-tegels, Pangolin-login) in dezelfde WebView laden,
+                // Links met target=_blank (Homarr-tegels, Pangolin-login) in dezelfde WebView laden,
                 // zodat cookies en de ingelogde sessie gedeeld blijven.
                 if (popupWebView != null) {
                     destroyPopup(popupWebView);
@@ -231,7 +231,7 @@ public class MainActivity extends Activity {
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> filePathCallback,
                                              WebChromeClient.FileChooserParams fileChooserParams) {
-                // Bestandsuploads vanuit Dashy e.d. mogelijk maken.
+                // Bestandsuploads vanuit Homarr e.d. mogelijk maken.
                 if (MainActivity.this.filePathCallback != null) {
                     MainActivity.this.filePathCallback.onReceiveValue(null);
                     MainActivity.this.filePathCallback = null;
@@ -309,7 +309,7 @@ public class MainActivity extends Activity {
             if (agent != null) {
                 request.addRequestHeader("User-Agent", agent);
             }
-            request.setDescription("Tufein Start download");
+            request.setDescription("Tufein Portal download");
             request.setTitle(fileName);
             request.setDestinationInExternalPublicDir(
                     android.os.Environment.DIRECTORY_DOWNLOADS, fileName);
@@ -456,7 +456,7 @@ public class MainActivity extends Activity {
         }
         String safeScheme = scheme == null ? "" : scheme.toLowerCase();
         if ("https".equals(safeScheme) || "http".equals(safeScheme) || "about".equals(safeScheme)) {
-            return false; // in de WebView houden (Dashy + Pangolin-login)
+            return false; // in de WebView houden (Homarr + Pangolin-login)
         }
         if ("mailto".equals(safeScheme) || "tel".equals(safeScheme) || "sms".equals(safeScheme)) {
             try {

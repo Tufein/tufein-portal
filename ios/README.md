@@ -1,0 +1,86 @@
+# Tufein Portal — iOS
+
+iOS-versie van **Tufein Portal**: een full-screen WebView die
+`https://start.tufein.cloud/` (Homarr) opent — geen toolbar, geen URL-balk.
+SwiftUI + WKWebView, geen externe dependencies. Deployment target iOS 17.
+
+## Wat de app doet (zelfde gedrag als Android)
+
+- **Pangolin-login blijft bewaard**: WKWebView gebruikt de persistente
+  standaard data store; cookies staan ook na herstart nog.
+- **Homarr-tegels die in een nieuw tabblad openen** (`target=_blank`) laden in
+  dezelfde WebView, met behouden sessie.
+- **Alleen mail/bel/sms-links** gaan naar een externe app; alle andere
+  schema's worden geblokkeerd.
+- **Externe startlinks** (universal links) alleen als https naar
+  `tufein.cloud` of een subdomein (`PortalConfig.isAllowedStartURL`).
+- **Downloads** gaan naar `Documenten/Downloads` in de app en daarna via het
+  iOS-deelblad naar Bestanden/waar je maar wilt.
+- **Bestandsuploads** werken direct uit de doos (WKWebView toont de
+  systeemkiezer voor foto's en bestanden).
+- **Pull-to-refresh** om te herladen, dunne laadlijn bovenaan, en een natief
+  foutscherm ("Opnieuw proberen" / "Startpagina") als laden mislukt.
+
+Bewust anders dan Android: HTTP 5xx toont Homarr's eigen foutpagina (WKWebView
+heeft daar geen aparte terugkoppeling voor), en er is geen aparte
+downloadmachtiging nodig.
+
+## Bouwen en op je iPhone zetten
+
+Vereist een Mac met Xcode 16+.
+
+1. Open `TufeinPortal.xcodeproj` in Xcode.
+2. Selecteer het target **Tufein Portal** → tab *Signing & Capabilities* →
+   kies je eigen Apple ID / team. Zonder team kun je alleen in de simulator
+   bouwen. Gratis persoonlijk team: installeren op je eigen iPhone kan, maar
+   het certificaat verloopt na 7 dagen (dan opnieuw installeren). Voor
+   TestFlight moet je in het Apple Developer Program zitten.
+3. Sluit je iPhone aan (of kies een simulator) en druk op **Run**.
+
+Bundle-ID is `cloud.tufein.portal`. Pas je die aan, pas dan ook de AASA hieronder aan.
+
+## Universal links (AASA)
+
+De app staat klaar om links naar `https://start.tufein.cloud/...` te openen,
+maar iOS stuurt zo'n link pas naar de app als de server een AASA-bestand
+serveert. Dat hoort op de Homarr-hosting thuis, niet in deze repo:
+
+- URL: `https://start.tufein.cloud/.well-known/apple-app-site-apps`
+- Content-Type `application/json`, geen redirect.
+- Inhoud (Team-ID vind je in Xcode bij Signing & Capabilities):
+
+```json
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appIDs": [ "TEAMID.cloud.tufein.portal" ],
+        "components": [ { "/*": "*" } ]
+      }
+    ]
+  }
+}
+```
+
+Zonder dit bestand werkt de app gewoon; links openen dan alleen niet
+automatisch in Tufein Portal.
+
+## CI
+
+`.github/workflows/ios.yml` bouwt het project op een macOS-runner zonder
+signing (`CODE_SIGNING_ALLOWED=NO`) — dat bewijst dat de code compileert,
+maar maakt geen installeerbare build. Distributie loopt via Xcode/
+TestFlight met je eigen team.
+
+## Bestanden
+
+| Bestand | Wat |
+|---|---|
+| `TufeinPortal/TufeinPortalApp.swift` | App-entrypoint |
+| `TufeinPortal/ContentView.swift` | WebView, laadlijn, foutscherm, downloads |
+| `TufeinPortal/PortalConfig.swift` | Naam, start-URL, URL-beleid |
+| `TufeinPortal/Assets.xcassets` | App-icoon (1024) + accentkleur |
+| `TufeinPortal/LaunchScreen.storyboard` | Donker launchescreen (#06080D) |
+| `TufeinPortal/TufeinPortal.entitlements` | Universal links (applinks) |
+| `TufeinPortal/PrivacyInfo.xcprivacy` | Privacy-manifest (geen tracking/data) |

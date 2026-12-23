@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Zelfde verloop als brand/app-icon.svg: #111C30 -> #06080D -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:startColor="#111C30"
+        android:endColor="#06080D"
+        android:angle="135" />
+</shape>
