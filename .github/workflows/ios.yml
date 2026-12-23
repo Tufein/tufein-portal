@@ -23,6 +23,17 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
+      # Volledige klassieke iconenset genereren uit de 1024-master.
+      # Alleen ios-marketing aanleveren gaf na sideload-signeren geen
+      # herkenbaar icoon op het thuisscherm.
+      - name: Generate full AppIcon set
+        run: |
+          ICON_DIR="ios/TufeinPortal/Assets.xcassets/AppIcon.appiconset"
+          for px in 20 29 40 58 60 76 80 87 120 152 167 180; do
+            sips -z "$px" "$px" "$ICON_DIR/AppIcon-1024.png" --out "$ICON_DIR/AppIcon-$px.png" >/dev/null
+          done
+          ls "$ICON_DIR"
+
       # Unsigned build (CODE_SIGNING_ALLOWED=NO): dit is de combinatie die
       # groen bouwt. Ad-hoc identity "-" gaf exit code 65 in xcodebuild.
       # De app wordt hierna uitgepakt-zonder-handtekening aangeboden; het
