@@ -23,17 +23,18 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
-      # Ad-hoc gesigneerde build (identiteit "-"): geen certificaat nodig,
-      # maar de executable heeft wél een handtekening-slot dat sideload-signers
-      # (AltStore/Sideloadly) verwachten. Helemaal ongesigneerd bouwen
-      # (CODE_SIGNING_ALLOWED=NO) laten die signers juist falen.
-      - name: Build Tufein Portal (ad-hoc)
+      # Unsigned build (CODE_SIGNING_ALLOWED=NO): dit is de combinatie die
+      # groen bouwt. Ad-hoc identity "-" gaf exit code 65 in xcodebuild.
+      # De app wordt hierna uitgepakt-zonder-handtekening aangeboden; het
+      # strippen van _CodeSignature voorkomt verouderde hashes waardoor
+      # iOS "integrity could not be verified" kan geven na hersigneren.
+      - name: Build Tufein Portal (unsigned)
         run: >
           xcodebuild -project ios/TufeinPortal.xcodeproj
           -scheme TufeinPortal
           -configuration Release
           -destination 'generic/platform=iOS'
-          CODE_SIGN_IDENTITY="-"
+          CODE_SIGNING_ALLOWED=NO
           CODE_SIGNING_REQUIRED=NO
           build
 
