@@ -2,11 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Universal links: https://start.tufein.cloud/... opent in Tufein Portal.
-	     Hiervoor moet de server het AASA-bestand serveren (zie ios/README.md). -->
-	<key>com.apple.developer.associated-domains</key>
-	<array>
-		<string>applinks:start.tufein.cloud</string>
-	</array>
+	<!-- BEWUST LEEG: geen associated-domains. Een gratis (sideload-)certificaat
+	     kan die entitlement niet signeren en iOS weigert de app dan met
+	     "integrity could not be verified". Pas met een betaald team + AASA
+	     op de server hier applinks:start.tufein.cloud terugzetten. -->
 </dict>
 </plist>

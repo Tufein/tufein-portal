@@ -23,20 +23,21 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
-      # Unsigned build: bewijst dat de code compileert en levert een .ipa
-      # die je zelf moet signeren/sideloaden (AltStore, Sideloadly e.d.) of
-      # met je eigen certificaat opnieuw moet signeren voor TestFlight.
-      - name: Build Tufein Portal (unsigned)
+      # Ad-hoc gesigneerde build (identiteit "-"): geen certificaat nodig,
+      # maar de executable heeft wél een handtekening-slot dat sideload-signers
+      # (AltStore/Sideloadly) verwachten. Helemaal ongesigneerd bouwen
+      # (CODE_SIGNING_ALLOWED=NO) laten die signers juist falen.
+      - name: Build Tufein Portal (ad-hoc)
         run: >
           xcodebuild -project ios/TufeinPortal.xcodeproj
           -scheme TufeinPortal
           -configuration Release
           -destination 'generic/platform=iOS'
-          CODE_SIGNING_ALLOWED=NO
+          CODE_SIGN_IDENTITY="-"
           CODE_SIGNING_REQUIRED=NO
           build
 
-      - name: Package unsigned IPA
+      - name: Package IPA (signering strippen voor her-signeren)
         run: |
           APP=$(find "$HOME/Library/Developer/Xcode/DerivedData" -path '*Release-iphoneos/TufeinPortal.app' -type d | head -n 1)
           echo "App: $APP"
@@ -44,6 +45,9 @@ jobs:
           rm -rf Payload TufeinPortal-unsigned.ipa
           mkdir -p Payload
           cp -R "$APP" Payload/
+          find Payload -name _CodeSignature -type d -prune -exec rm -rf {} +
+          find Payload -name embedded.mobileprovision -delete
+          find Payload -name '.DS_Store' -delete
           zip -qry TufeinPortal-unsigned.ipa Payload
           ls -lh TufeinPortal-unsigned.ipa
 
