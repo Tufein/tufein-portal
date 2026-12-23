@@ -69,3 +69,52 @@ jobs:
           name: TufeinPortal-unsigned-ipa
           path: TufeinPortal-unsigned.ipa
           if-no-files-found: error
+
+      # OTA-feed: bij elke push naar main de rolling release "latest-ios"
+      # bijwerken met de versgebouwde IPA + AltStore-bron. De app controleert
+      # bij het starten of de versie in deze release nieuwer is en meldt dat
+      # (zie checkForUpdate in ContentView.swift). AltStore kan dezelfde bron
+      # gebruiken om in de AltStore-app te updaten/verversen.
+      - name: Publish rolling OTA release (latest-ios)
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          REPO="${{ github.repository }}"
+          VERSION=$(grep -m1 'MARKETING_VERSION =' ios/TufeinPortal.xcodeproj/project.pbxproj | sed -E 's/.*= ([0-9]+(\.[0-9]+)*);.*/\1/')
+          echo "Versie: $VERSION"
+          test -n "$VERSION"
+          SIZE=$(stat -f%z TufeinPortal-unsigned.ipa)
+          DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          IPA_URL="https://github.com/$REPO/releases/download/latest-ios/TufeinPortal-unsigned.ipa"
+          cat > altstore-source.json <<EOF
+          {
+            "name": "Tufein Portal",
+            "identifier": "cloud.tufein.portal",
+            "subtitle": "Homarr-startportaal",
+            "description": "Automatisch bijgehouden OTA-bron voor Tufein Portal. De IPA is unsigned; installeer/ververs via AltStore of Sideloadly.",
+            "iconURL": "https://raw.githubusercontent.com/$REPO/main/ios/TufeinPortal/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png",
+            "apps": [
+              {
+                "name": "Tufein Portal",
+                "bundleIdentifier": "cloud.tufein.portal",
+                "developerName": "Tufein",
+                "version": "$VERSION",
+                "versionDate": "$DATE",
+                "versionDescription": "Nieuwste automatische build van main.",
+                "downloadURL": "$IPA_URL",
+                "size": $SIZE,
+                "localizedDescription": "Full-screen Homarr-portaal met bewaarde login, desktop-layout en automatisch inloggen."
+              }
+            ],
+            "news": []
+          }
+          EOF
+          NOTES="Versie: $VERSION
+          Nieuwste automatische iOS-build van main (commit ${{ github.sha }}). Unsigned IPA: installeer over de oude versie heen via Sideloadly, of voeg altstore-source.json uit deze release toe als bron in AltStore."
+          if gh release view latest-ios --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload latest-ios TufeinPortal-unsigned.ipa altstore-source.json --repo "$REPO" --clobber
+            gh release edit latest-ios --repo "$REPO" --prerelease --title "Tufein Portal iOS $VERSION" --notes "$NOTES"
+          else
+            gh release create latest-ios TufeinPortal-unsigned.ipa altstore-source.json --repo "$REPO" --prerelease --title "Tufein Portal iOS $VERSION" --notes "$NOTES"
+          fi

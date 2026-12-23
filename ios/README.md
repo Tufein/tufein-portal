@@ -14,6 +14,24 @@ SwiftUI + WKWebView, geen externe dependencies. Deployment target iOS 17.
   Homarr altijd de desktop-layout toont en je tegels op je telefoon vrij kunt
   schikken/resizen zoals op je pc. De pagina schaalt mee op het scherm, dus
   tegels zijn kleiner — pinchen om te zoomen werkt gewoon.
+- **Automatisch inloggen**: log je eenmaal handmatig in op Pangolin/Homarr,
+  dan bewaart de app de gegevens versleuteld in de iOS-sleutelbos (alleen op
+  dit toestel, nooit gesynchroniseerd) en vult + verstuurt ze voortaan zelf
+  zodra je sessie verloopt. Lang op het scherm drukken (1,5 s) wist de
+  opgeslagen gegevens weer; opnieuw handmatig inloggen slaat nieuwe op.
+  Alleen op `app.pangolin.net` / `*.tufein.cloud` wordt er ingevuld.
+- **OTA-updatemelding**: de app controleert bij het starten de rolling
+  GitHub-release `latest-ios` (CI publiceert die bij elke push naar `main`)
+  en toont een kaartje als er een nieuwere versie klaarstaat. Apple laat
+  apps niet zelf hun binair vervangen, dus installeren blijft: `.ipa` uit
+  die release downloaden en over de oude versie heen sideloaden — of de
+  `altstore-source.json` uit de release als bron toevoegen in AltStore.
+  Voor echt automatisch installeren is een betaald Apple-account nodig
+  (TestFlight publiceert dan OTA-updates zonder de 7-dagenlimiet).
+  Let op: de updatecontrole kan de release alleen ophalen als hij openbaar
+  bereikbaar is; bij een privérepo faalt hij stil en meldt hij niets.
+- **Scherm blijft aan** zolang de portal openstaat (`isIdleTimerDisabled`),
+  handig als dashboard op een standaard.
 - **Alleen mail/bel/sms-links** gaan naar een externe app; alle andere
   schema's worden geblokkeerd.
 - **Externe startlinks** (universal links) alleen als https naar

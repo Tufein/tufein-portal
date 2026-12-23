@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import SwiftUI
 import WebKit
 
@@ -32,6 +33,60 @@ final class WebState: ObservableObject {
     @Published var downloadFailed = false
     @Published var pendingCommand: PendingCommand?
 
+    // MARK: - OTA-updatecontrole
+
+    struct UpdateInfo {
+        let version: String
+        let url: URL
+    }
+
+    @Published var updateInfo: UpdateInfo?
+    @Published var updateDismissed = false
+    private var didCheckForUpdate = false
+
+    /// Eén keer per start: kijken of er op GitHub een nieuwere iOS-release
+    /// ("latest-ios", wekelijks automatisch gepubliceerd door CI) klaarstaat.
+    /// Faalt stil als de release niet bereikbaar is (bijv. privérepo) —
+    /// de app blijft dan gewoon werken zoals altijd.
+    func checkForUpdate() {
+        guard !didCheckForUpdate else { return }
+        didCheckForUpdate = true
+        guard let url = URL(string: "https://api.github.com/repos/Tufein/TufeinPortal/releases/tags/latest-ios") else { return }
+        Task {
+            guard let (data, response) = try? await URLSession.shared.data(from: url),
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let htmlURLString = json["html_url"] as? String,
+                  let releaseURL = URL(string: htmlURLString),
+                  let latest = Self.firstVersion(in: json["name"] as? String) ?? Self.firstVersion(in: json["body"] as? String),
+                  Self.isNewer(latest, than: Self.currentVersion) else { return }
+            await MainActor.run { self.updateInfo = UpdateInfo(version: latest, url: releaseURL) }
+        }
+    }
+
+    static var currentVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+    }
+
+    static func firstVersion(in text: String?) -> String? {
+        guard let text,
+              let regex = try? NSRegularExpression(pattern: #"\d+\.\d+(\.\d+)?"#),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let range = Range(match.range, in: text) else { return nil }
+        return String(text[range])
+    }
+
+    static func isNewer(_ latest: String, than current: String) -> Bool {
+        let a = latest.split(separator: ".").map { Int($0) ?? 0 }
+        let b = current.split(separator: ".").map { Int($0) ?? 0 }
+        for i in 0..<max(a.count, b.count) {
+            let x = i < a.count ? a[i] : 0
+            let y = i < b.count ? b[i] : 0
+            if x != y { return x > y }
+        }
+        return false
+    }
+
     func loadHome() {
         pendingCommand = PendingCommand(command: .load(PortalConfig.startURL))
     }
@@ -47,6 +102,7 @@ final class WebState: ObservableObject {
 
 struct ContentView: View {
     @StateObject private var webState = WebState()
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         ZStack {
@@ -58,11 +114,25 @@ struct ContentView: View {
                 errorOverlay
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
+
+            if let update = webState.updateInfo, !webState.updateDismissed {
+                VStack {
+                    Spacer()
+                    updateBanner(update)
+                }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.portalBackground)
         .animation(.easeOut(duration: 0.25), value: webState.loadFailed)
+        .animation(.easeOut(duration: 0.25), value: webState.updateInfo?.version)
         .preferredColorScheme(.dark)
+        .onAppear {
+            // Dashboard blijft wakker zolang de portal openstaat.
+            UIApplication.shared.isIdleTimerDisabled = true
+            webState.checkForUpdate()
+        }
         .onOpenURL { url in
             // Universal link vanaf een andere app: alleen eigen https-domein.
             guard PortalConfig.isAllowedStartURL(url) else { return }
@@ -99,6 +169,53 @@ struct ContentView: View {
             .accessibilityLabel("Pagina laden")
             .accessibilityValue("\(Int(webState.progress * 100)) procent")
         }
+    }
+
+    /// Kaartje onderin zodra CI een nieuwere versie heeft gepubliceerd (OTA-check).
+    private func updateBanner(_ update: WebState.UpdateInfo) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top) {
+                Text("Nieuwe versie beschikbaar")
+                    .font(.headline)
+                    .foregroundStyle(Color.portalText)
+                Spacer()
+                Button {
+                    webState.updateDismissed = true
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Color.portalMuted)
+                        .frame(width: 32, height: 32)
+                }
+                .accessibilityLabel("Melding sluiten")
+            }
+
+            Text("Versie \(update.version) van Tufein Portal staat klaar. Installeer hem over deze versie heen; je login blijft bewaard.")
+                .font(.subheadline)
+                .foregroundStyle(Color.portalMuted)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Button {
+                openURL(update.url)
+            } label: {
+                Text("Bekijk update")
+                    .font(.headline)
+                    .foregroundStyle(Color(red: 6.0 / 255.0, green: 35.0 / 255.0, blue: 31.0 / 255.0))
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(
+                        LinearGradient(colors: [.portalAccent, .portalCyan], startPoint: .leading, endPoint: .trailing),
+                        in: RoundedRectangle(cornerRadius: 14))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(16)
+        .background(Color.portalPanel, in: RoundedRectangle(cornerRadius: 20))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20)
+                .stroke(Color.portalAccent.opacity(0.35), lineWidth: 1))
+        .shadow(color: Color.black.opacity(0.45), radius: 16, y: 8)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
     }
 
     /// Klein portalmerk: de vier Homarr-tegels uit het app-icoon, in een zachte cirkel.
@@ -224,6 +341,65 @@ struct ContentView: View {
     }
 }
 
+/// Sleutelbos voor automatisch inloggen. Alleen op dit toestel
+/// (`afterFirstUnlockThisDeviceOnly`): nooit iCloud-sync, nooit in de app zelf.
+/// Gegevens worden uitsluitend opgeslagen als de gebruiker zelf heeft
+/// ingelogd in de pagina; wissen kan door 1,5 seconde lang op het scherm
+/// te drukken (bevestiging volgt) of door opnieuw in te loggen met nieuwe
+/// gegevens — die overschrijven de oude.
+enum AutoLoginStore {
+    private static let service = "cloud.tufein.portal.autologin"
+
+    private static func query(_ account: String) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+    }
+
+    static func save(username: String, password: String) {
+        saveItem(account: "username", value: username)
+        saveItem(account: "password", value: password)
+    }
+
+    private static func saveItem(account: String, value: String) {
+        guard let data = value.data(using: .utf8) else { return }
+        let accessible = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
+        var add = query(account)
+        add[kSecValueData as String] = data
+        add[accessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        if SecItemAdd(add as CFDictionary, nil) == errSecDuplicateItem {
+            SecItemUpdate(query(account) as CFDictionary, [
+                kSecValueData as String: data,
+                accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+            ] as CFDictionary)
+        }
+    }
+
+    static func load() -> (username: String, password: String)? {
+        guard let password = loadItem(account: "password"), !password.isEmpty else { return nil }
+        return (username: loadItem(account: "username") ?? "", password: password)
+    }
+
+    private static func loadItem(account: String) -> String? {
+        var q = query(account)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func clear() {
+        SecItemDelete(query("username") as CFDictionary)
+        SecItemDelete(query("password") as CFDictionary)
+    }
+
+    static var hasCredentials: Bool { load() != nil }
+}
+
 /// Full-screen WKWebView zonder eigen toolbar of URL-balk — dat ís de app.
 /// Cookies blijven bewaard in de standaard (persistente) data store, zodat
 /// de Pangolin-login en Homarr-sessie over app-herstarts heen blijven staan.
@@ -262,6 +438,65 @@ struct WebViewRepresentable: UIViewRepresentable {
     })();
     """
 
+    /// Automatisch inloggen, twee kanten:
+    /// 1) Vastleggen — zodra de gebruiker zelf op een inlogknop drukt of het
+    ///    formulier verstuurt, gaan gebruikersnaam/wachtwoord naar de native
+    ///    sleutelbos (nooit ergens anders heen).
+    /// 2) Invullen — `window.__tufeinAutoLogin(u, w)` (aangeroepen vanuit Swift
+    ///    zodra een pagina klaar is) vult een inlogformulier in en verstuurt
+    ///    het. React-proof via de native value-setter + input-events, mét
+    ///    wachtrij: Homarr/Pangolin zijn SPA's, het formulier verschijnt vaak
+    ///    pas seconden later. Een `sessionStorage`-vlag voorkomt loops als
+    ///    het wachtwoord niet meer klopt.
+    private static let autoLoginScript = """
+    (function () {
+      function setVal(el, val) {
+        if (!el || el.value === val) return;
+        var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        setter.call(el, val);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      function findUser(pw) {
+        var scope = pw.form || document;
+        return scope.querySelector('input[type="email"],input[autocomplete="username"],input[name*="user" i],input[name*="email" i],input[name*="login" i],input[type="text"]');
+      }
+      function capture() {
+        var pw = document.querySelector('input[type="password"]');
+        if (!pw || !pw.value) return;
+        var u = findUser(pw);
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.tufeinAutoLogin) {
+          window.webkit.messageHandlers.tufeinAutoLogin.postMessage({ username: u ? u.value : '', password: pw.value });
+        }
+      }
+      document.addEventListener('submit', function () { setTimeout(capture, 0); }, true);
+      document.addEventListener('click', function (e) {
+        var b = e.target.closest ? e.target.closest('button, input[type="submit"]') : null;
+        if (b) setTimeout(capture, 0);
+      }, true);
+      window.__tufeinAutoLogin = function (username, password) {
+        var tries = 0;
+        function attempt() {
+          if (sessionStorage.getItem('tufein-autologin-tried')) return;
+          var pw = document.querySelector('input[type="password"]');
+          if (!pw) { if (++tries < 40) setTimeout(attempt, 250); return; }
+          setVal(findUser(pw), username);
+          setVal(pw, password);
+          sessionStorage.setItem('tufein-autologin-tried', '1');
+          setTimeout(function () {
+            var form = pw.form;
+            var btn = form ? form.querySelector('button[type="submit"], input[type="submit"], button') : null;
+            if (form && form.requestSubmit) {
+              try { form.requestSubmit(btn || undefined); return; } catch (err) { }
+            }
+            if (btn) btn.click();
+          }, 60);
+        }
+        attempt();
+      };
+    })();
+    """
+
     func makeCoordinator() -> Coordinator {
         Coordinator(state: state)
     }
@@ -280,6 +515,13 @@ struct WebViewRepresentable: UIViewRepresentable {
             WKUserScript(source: Self.desktopViewportScript,
                          injectionTime: .atDocumentStart,
                          forMainFrameOnly: true))
+        // Automatisch inloggen: formuliergegevens vastleggen én op verzoek
+        // vanuit Swift invullen/versturen (zie autoLoginScript).
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: Self.autoLoginScript,
+                         injectionTime: .atDocumentStart,
+                         forMainFrameOnly: true))
+        configuration.userContentController.add(context.coordinator, name: "tufeinAutoLogin")
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = context.coordinator
@@ -294,6 +536,13 @@ struct WebViewRepresentable: UIViewRepresentable {
                             action: #selector(Coordinator.pullToReload(_:)),
                             for: .valueChanged)
         webView.scrollView.refreshControl = refresher
+
+        // Lang indrukken (1,5s) wist de opgeslagen inloggegevens, met bevestiging.
+        let press = UILongPressGestureRecognizer(target: context.coordinator,
+                                                 action: #selector(Coordinator.handleLongPress(_:)))
+        press.minimumPressDuration = 1.5
+        press.cancelsTouchesInView = false
+        webView.addGestureRecognizer(press)
 
         context.coordinator.attach(webView: webView)
         webView.load(URLRequest(url: PortalConfig.startURL))
@@ -313,7 +562,7 @@ struct WebViewRepresentable: UIViewRepresentable {
         }
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler {
         private let state: WebState
         private weak var webView: WKWebView?
         private var progressObservation: NSKeyValueObservation?
@@ -396,6 +645,48 @@ struct WebViewRepresentable: UIViewRepresentable {
                 self?.state.progress = 1
                 self?.state.loadFailed = false
             }
+            attemptAutoLogin(webView)
+        }
+
+        // MARK: - Automatisch inloggen
+
+        /// Alleen op de eigen inloghost(s) gegevens vastleggen en invullen —
+        /// een vreemde pagina kan zo nooit om sleutelbosgegevens vragen.
+        private func isAutoLoginHost(_ webView: WKWebView) -> Bool {
+            guard let host = webView.url?.host?.lowercased() else { return false }
+            return host == "app.pangolin.net" || host.hasSuffix(".tufein.cloud")
+        }
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.name == "tufeinAutoLogin",
+                  let webView,
+                  isAutoLoginHost(webView),
+                  let body = message.body as? [String: Any],
+                  let password = body["password"] as? String, !password.isEmpty else { return }
+            let username = (body["username"] as? String) ?? ""
+            AutoLoginStore.save(username: username, password: password)
+        }
+
+        private func attemptAutoLogin(_ webView: WKWebView) {
+            guard isAutoLoginHost(webView),
+                  let credentials = AutoLoginStore.load(),
+                  let data = try? JSONSerialization.data(withJSONObject: [credentials.username, credentials.password]),
+                  let args = String(data: data, encoding: .utf8) else { return }
+            webView.evaluateJavaScript("if (window.__tufeinAutoLogin) { window.__tufeinAutoLogin.apply(null, \(args)); }", completionHandler: nil)
+        }
+
+        @objc func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
+            guard gesture.state == .began, AutoLoginStore.hasCredentials,
+                  let presenter = webView?.window?.rootViewController else { return }
+            var top = presenter
+            while let presented = top.presentedViewController { top = presented }
+            let alert = UIAlertController(
+                title: "Automatisch inloggen stoppen?",
+                message: "De opgeslagen inloggegevens worden uit de sleutelbos gewist. Daarna log je weer handmatig in; een nieuwe handmatige login slaat ze opnieuw op.",
+                preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Wissen", style: .destructive) { _ in AutoLoginStore.clear() })
+            alert.addAction(UIAlertAction(title: "Annuleer", style: .cancel))
+            top.present(alert, animated: true)
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
