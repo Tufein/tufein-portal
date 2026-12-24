@@ -115,3 +115,5 @@ TestFlight met je eigen team.
 | `TufeinPortal/LaunchScreen.storyboard` | Donker launchescreen (#06080D) |
 | `TufeinPortal/TufeinPortal.entitlements` | Universal links (applinks) |
 | `TufeinPortal/PrivacyInfo.xcprivacy` | Privacy-manifest (geen tracking/data) |
+
+CI draait op de openbare repo `Tufein/tufein-portal`.
