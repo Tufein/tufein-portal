@@ -51,7 +51,7 @@ final class WebState: ObservableObject {
     func checkForUpdate() {
         guard !didCheckForUpdate else { return }
         didCheckForUpdate = true
-        guard let url = URL(string: "https://api.github.com/repos/Tufein/TufeinPortal/releases/tags/latest-ios") else { return }
+        guard let url = URL(string: "https://api.github.com/repos/Tufein/tufein-portal/releases/tags/latest-ios") else { return }
         Task {
             let result = try? await URLSession.shared.data(from: url)
             guard let result,

@@ -28,8 +28,8 @@ SwiftUI + WKWebView, geen externe dependencies. Deployment target iOS 17.
   `altstore-source.json` uit de release als bron toevoegen in AltStore.
   Voor echt automatisch installeren is een betaald Apple-account nodig
   (TestFlight publiceert dan OTA-updates zonder de 7-dagenlimiet).
-  Let op: de updatecontrole kan de release alleen ophalen als hij openbaar
-  bereikbaar is; bij een privérepo faalt hij stil en meldt hij niets.
+  De controle leest de openbare repo `Tufein/tufein-portal`; de bijbehorende
+  release en AltStore-bron zijn dus ook openbaar bereikbaar.
 - **Scherm blijft aan** zolang de portal openstaat (`isIdleTimerDisabled`),
   handig als dashboard op een standaard.
 - **Alleen mail/bel/sms-links** gaan naar een externe app; alle andere
