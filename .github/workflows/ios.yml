@@ -74,13 +74,15 @@ jobs:
           path: TufeinPortal-unsigned.ipa
           if-no-files-found: error
 
-      # OTA-feed: bij elke push naar main de rolling release "latest-ios"
+      # OTA-feed: bij elke push naar main (én bij handmatig dispatchen — pushes
+      # vanuit de automatisering triggeren op deze repo soms geen run) de
+      # rolling release "latest-ios"
       # bijwerken met de versgebouwde IPA + AltStore-bron. De app controleert
       # bij het starten of de versie in deze release nieuwer is en meldt dat
       # (zie checkForUpdate in ContentView.swift). AltStore kan dezelfde bron
       # gebruiken om in de AltStore-app te updaten/verversen.
       - name: Publish rolling OTA release (latest-ios)
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
