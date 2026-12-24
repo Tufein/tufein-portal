@@ -33,6 +33,14 @@ SwiftUI + WKWebView, geen externe dependencies. Deployment target iOS 17.
   privérepo `Tufein/TufeinPortal` is alleen nog archief.)
 - **Scherm blijft aan** zolang de portal openstaat (`isIdleTimerDisabled`),
   handig als dashboard op een standaard.
+- **Face ID-vergrendeling** (opt-in): vergrendelt bij openen en vanuit de
+  achtergrond; ontgrendelen met Face ID of toestelcode.
+- **Verborgen appmenu**: 1,5 s lang drukken opent Herladen, "Controleer op
+  updates", vergrendeling aan/uit en inloggegevens wissen — geen knoppen in
+  beeld. Zie ook `docs/ROADMAP-IOS.md`.
+- **Launchescreen** met het echte app-icoon gecentreerd op `#06080D`;
+  geen linkmenu's/tikflitsen en een donkere WebView-achtergrond voor een
+  native gevoel; haptische feedback bij downloads.
 - **Alleen mail/bel/sms-links** gaan naar een externe app; alle andere
   schema's worden geblokkeerd.
 - **Externe startlinks** (universal links) alleen als https naar

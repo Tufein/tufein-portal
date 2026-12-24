@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import Security
 import SwiftUI
 import WebKit
@@ -42,15 +43,50 @@ final class WebState: ObservableObject {
 
     @Published var updateInfo: UpdateInfo?
     @Published var updateDismissed = false
-    private var didCheckForUpdate = false
+    private var lastUpdateCheck: Date?
+
+    // MARK: - App-vergrendeling (Face ID / toestelcode, opt-in)
+
+    @Published var appLockEnabled: Bool = UserDefaults.standard.bool(forKey: "tufein.appLockEnabled") {
+        didSet {
+            UserDefaults.standard.set(appLockEnabled, forKey: "tufein.appLockEnabled")
+            if !appLockEnabled { isLocked = false }
+        }
+    }
+    @Published var isLocked: Bool = UserDefaults.standard.bool(forKey: "tufein.appLockEnabled")
+    private var isUnlocking = false
+
+    func lockIfEnabled() {
+        if appLockEnabled { isLocked = true }
+    }
+
+    func unlock() {
+        guard appLockEnabled, isLocked, !isUnlocking else { return }
+        let context = LAContext()
+        // Zonder biometrie/passcode ingeschakeld heeft vergrendelen geen zin
+        // en zou je jezelf buitensluiten — dan gewoon openen.
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else {
+            isLocked = false
+            return
+        }
+        isUnlocking = true
+        context.localizedFallbackTitle = "Gebruik toestelcode"
+        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Ontgrendel Tufein Portal") { success, _ in
+            DispatchQueue.main.async { [weak self] in
+                self?.isUnlocking = false
+                if success { self?.isLocked = false }
+            }
+        }
+    }
 
     /// Eén keer per start: kijken of er op GitHub een nieuwere iOS-release
     /// ("latest-ios", wekelijks automatisch gepubliceerd door CI) klaarstaat.
     /// Faalt stil als de release niet bereikbaar is (bijv. privérepo) —
     /// de app blijft dan gewoon werken zoals altijd.
-    func checkForUpdate() {
-        guard !didCheckForUpdate else { return }
-        didCheckForUpdate = true
+    func checkForUpdate(force: Bool = false) {
+        // Maximaal 1× per 15 minuten vanzelf (start/voorgrond); het menu forceert.
+        if !force, let last = lastUpdateCheck, Date().timeIntervalSince(last) < 900 { return }
+        lastUpdateCheck = Date()
         guard let url = URL(string: "https://api.github.com/repos/Tufein/tufein-portal/releases/tags/latest-ios") else { return }
         Task {
             let result = try? await URLSession.shared.data(from: url)
@@ -104,6 +140,7 @@ final class WebState: ObservableObject {
 struct ContentView: View {
     @StateObject private var webState = WebState()
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack {
@@ -123,16 +160,32 @@ struct ContentView: View {
                 }
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
+
+            if webState.isLocked {
+                lockOverlay
+                    .transition(.opacity)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.portalBackground)
         .animation(.easeOut(duration: 0.25), value: webState.loadFailed)
         .animation(.easeOut(duration: 0.25), value: webState.updateInfo?.version)
+        .animation(.easeOut(duration: 0.25), value: webState.isLocked)
         .preferredColorScheme(.dark)
         .onAppear {
             // Dashboard blijft wakker zolang de portal openstaat.
             UIApplication.shared.isIdleTimerDisabled = true
             webState.checkForUpdate()
+            webState.unlock()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                webState.checkForUpdate()
+                webState.unlock()
+            }
+            if phase == .background {
+                webState.lockIfEnabled()
+            }
         }
         .onOpenURL { url in
             // Universal link vanaf een andere app: alleen eigen https-domein.
@@ -217,6 +270,55 @@ struct ContentView: View {
         .shadow(color: Color.black.opacity(0.45), radius: 16, y: 8)
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
+    }
+
+    /// Vergrendelscherm (Face ID aan): de WebView laadt door op de achtergrond,
+    /// dit vlakke scherm dekt hem volledig af tot er ontgrendeld is.
+    private var lockOverlay: some View {
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 17.0 / 255.0, green: 28.0 / 255.0, blue: 48.0 / 255.0),
+                    Color.portalPanel,
+                    Color.portalBackground,
+                ],
+                startPoint: .top,
+                endPoint: .bottom)
+                .ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                portalMark
+
+                Text("Vergrendeld")
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(Color.portalText)
+                    .padding(.top, 28)
+
+                Text("Tufein Portal is beveiligd met Face ID.")
+                    .font(.body)
+                    .foregroundStyle(Color.portalMuted)
+                    .padding(.top, 10)
+
+                Button {
+                    webState.unlock()
+                } label: {
+                    Text("Ontgrendel")
+                        .font(.headline)
+                        .foregroundStyle(Color(red: 6.0 / 255.0, green: 35.0 / 255.0, blue: 31.0 / 255.0))
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                        .background(
+                            LinearGradient(colors: [.portalAccent, .portalCyan], startPoint: .leading, endPoint: .trailing),
+                            in: RoundedRectangle(cornerRadius: 16))
+                        .shadow(color: Color.portalAccent.opacity(0.35), radius: 12, y: 6)
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: 340)
+                .padding(.top, 32)
+            }
+            .padding(.horizontal, 32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .onAppear { webState.unlock() }
     }
 
     /// Klein portalmerk: de vier Homarr-tegels uit het app-icoon, in een zachte cirkel.
@@ -345,9 +447,8 @@ struct ContentView: View {
 /// Sleutelbos voor automatisch inloggen. Alleen op dit toestel
 /// (`afterFirstUnlockThisDeviceOnly`): nooit iCloud-sync, nooit in de app zelf.
 /// Gegevens worden uitsluitend opgeslagen als de gebruiker zelf heeft
-/// ingelogd in de pagina; wissen kan door 1,5 seconde lang op het scherm
-/// te drukken (bevestiging volgt) of door opnieuw in te loggen met nieuwe
-/// gegevens — die overschrijven de oude.
+/// ingelogd in de pagina; wissen kan via het lang-drukmenu van de app, of
+/// door opnieuw in te loggen met nieuwe gegevens — die overschrijven de oude.
 enum AutoLoginStore {
     private static let service = "cloud.tufein.portal.autologin"
 
@@ -498,6 +599,22 @@ struct WebViewRepresentable: UIViewRepresentable {
     })();
     """
 
+    /// Native app-gevoel: geen iOS-tekstselectietoolbars/linkmenu's en geen
+    /// blauwe tikflits — de pagina voelt als een echte app, niet als Safari.
+    private static let nativeFeelScript = """
+    (function () {
+      function add() {
+        if (!document.head || document.getElementById('tufein-native-feel')) return;
+        var s = document.createElement('style');
+        s.id = 'tufein-native-feel';
+        s.textContent = 'html{-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}';
+        document.head.appendChild(s);
+      }
+      document.addEventListener('DOMContentLoaded', add);
+      add();
+    })();
+    """
+
     func makeCoordinator() -> Coordinator {
         Coordinator(state: state)
     }
@@ -522,9 +639,17 @@ struct WebViewRepresentable: UIViewRepresentable {
             WKUserScript(source: Self.autoLoginScript,
                          injectionTime: .atDocumentStart,
                          forMainFrameOnly: true))
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: Self.nativeFeelScript,
+                         injectionTime: .atDocumentStart,
+                         forMainFrameOnly: true))
         configuration.userContentController.add(context.coordinator, name: "tufeinAutoLogin")
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
+        // Donkere achtergrond ook achter/onder de pagina: geen witte streep
+        // bij overscroll of tijdens het laden.
+        webView.backgroundColor = UIColor(Color.portalBackground)
+        webView.scrollView.backgroundColor = UIColor(Color.portalBackground)
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
         webView.allowsBackForwardNavigationGestures = true
@@ -538,7 +663,7 @@ struct WebViewRepresentable: UIViewRepresentable {
                             for: .valueChanged)
         webView.scrollView.refreshControl = refresher
 
-        // Lang indrukken (1,5s) wist de opgeslagen inloggegevens, met bevestiging.
+        // Lang indrukken (1,5s) opent het appmenu (herladen, updates, vergrendeling, gegevens wissen).
         let press = UILongPressGestureRecognizer(target: context.coordinator,
                                                  action: #selector(Coordinator.handleLongPress(_:)))
         press.minimumPressDuration = 1.5
@@ -676,18 +801,47 @@ struct WebViewRepresentable: UIViewRepresentable {
             webView.evaluateJavaScript("if (window.__tufeinAutoLogin) { window.__tufeinAutoLogin.apply(null, \(args)); }", completionHandler: nil)
         }
 
+        /// Lang indrukken = het verborgen menu van de app (geen knoppen in beeld).
         @objc func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
-            guard gesture.state == .began, AutoLoginStore.hasCredentials,
-                  let presenter = webView?.window?.rootViewController else { return }
+            guard gesture.state == .began,
+                  let webView,
+                  let presenter = webView.window?.rootViewController else { return }
             var top = presenter
             while let presented = top.presentedViewController { top = presented }
-            let alert = UIAlertController(
-                title: "Automatisch inloggen stoppen?",
-                message: "De opgeslagen inloggegevens worden uit de sleutelbos gewist. Daarna log je weer handmatig in; een nieuwe handmatige login slaat ze opnieuw op.",
-                preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "Wissen", style: .destructive) { _ in AutoLoginStore.clear() })
-            alert.addAction(UIAlertAction(title: "Annuleer", style: .cancel))
-            top.present(alert, animated: true)
+
+            let sheet = UIAlertController(title: "Tufein Portal", message: nil, preferredStyle: .actionSheet)
+            sheet.addAction(UIAlertAction(title: "Herladen", style: .default) { [weak self] _ in
+                self?.webView?.reload()
+            })
+            sheet.addAction(UIAlertAction(title: "Controleer op updates", style: .default) { [weak self] _ in
+                self?.state.checkForUpdate(force: true)
+            })
+            let lockTitle = state.appLockEnabled ? "Face ID-vergrendeling uitzetten" : "Face ID-vergrendeling aanzetten"
+            sheet.addAction(UIAlertAction(title: lockTitle, style: .default) { [weak self] _ in
+                guard let self else { return }
+                if self.state.appLockEnabled {
+                    self.state.appLockEnabled = false
+                } else if LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) {
+                    self.state.appLockEnabled = true
+                } else {
+                    let info = UIAlertController(
+                        title: "Vergrendeling niet mogelijk",
+                        message: "Stel eerst Face ID of een toestelcode in op deze iPhone.",
+                        preferredStyle: .alert)
+                    info.addAction(UIAlertAction(title: "OK", style: .default))
+                    top.present(info, animated: true)
+                }
+            })
+            if AutoLoginStore.hasCredentials {
+                sheet.addAction(UIAlertAction(title: "Inloggegevens wissen", style: .destructive) { _ in
+                    AutoLoginStore.clear()
+                })
+            }
+            sheet.addAction(UIAlertAction(title: "Annuleer", style: .cancel))
+            // iPad presenteert actiebladen in een popover: veranker hem op de WebView.
+            sheet.popoverPresentationController?.sourceView = webView
+            sheet.popoverPresentationController?.sourceRect = webView.bounds
+            top.present(sheet, animated: true)
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -752,6 +906,7 @@ struct WebViewRepresentable: UIViewRepresentable {
             DispatchQueue.main.async { [weak self] in
                 guard let self, let fileURL = self.lastDownloadURL, let webView = self.webView else { return }
                 self.lastDownloadURL = nil
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
 
                 // Deel-/opsla-blad tonen (o.a. "Bewaar in Bestanden").
                 guard var presenter = webView.window?.rootViewController else { return }
@@ -769,6 +924,7 @@ struct WebViewRepresentable: UIViewRepresentable {
             DispatchQueue.main.async { [weak self] in
                 self?.lastDownloadURL = nil
                 self?.state.downloadFailed = true
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
             }
         }
     }
