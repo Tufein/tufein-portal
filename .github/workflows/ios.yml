@@ -17,6 +17,10 @@ on:
 jobs:
   build:
     runs-on: macos-15
+    # Nodig voor de OTA-release hieronder (gh release create/upload met
+    # GITHUB_TOKEN). Zonder dit faalt die stap stil met 403.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 

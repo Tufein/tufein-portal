@@ -53,9 +53,10 @@ final class WebState: ObservableObject {
         didCheckForUpdate = true
         guard let url = URL(string: "https://api.github.com/repos/Tufein/TufeinPortal/releases/tags/latest-ios") else { return }
         Task {
-            guard let (data, response) = try? await URLSession.shared.data(from: url),
-                  (response as? HTTPURLResponse)?.statusCode == 200,
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let result = try? await URLSession.shared.data(from: url)
+            guard let result,
+                  (result.1 as? HTTPURLResponse)?.statusCode == 200,
+                  let json = try? JSONSerialization.jsonObject(with: result.0) as? [String: Any],
                   let htmlURLString = json["html_url"] as? String,
                   let releaseURL = URL(string: htmlURLString),
                   let latest = Self.firstVersion(in: json["name"] as? String) ?? Self.firstVersion(in: json["body"] as? String),
@@ -365,14 +366,14 @@ enum AutoLoginStore {
 
     private static func saveItem(account: String, value: String) {
         guard let data = value.data(using: .utf8) else { return }
-        let accessible = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
+        let accessKey = kSecAttrAccessible as String
         var add = query(account)
         add[kSecValueData as String] = data
-        add[accessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        add[accessKey] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         if SecItemAdd(add as CFDictionary, nil) == errSecDuplicateItem {
             SecItemUpdate(query(account) as CFDictionary, [
                 kSecValueData as String: data,
-                accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+                accessKey: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
             ] as CFDictionary)
         }
     }
@@ -386,7 +387,7 @@ enum AutoLoginStore {
         var q = query(account)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var item: CFTypeRef?
+        var item: AnyObject?
         guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess,
               let data = item as? Data else { return nil }
         return String(data: data, encoding: .utf8)
@@ -659,8 +660,8 @@ struct WebViewRepresentable: UIViewRepresentable {
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.name == "tufeinAutoLogin",
-                  let webView,
-                  isAutoLoginHost(webView),
+                  let currentWebView = webView,
+                  isAutoLoginHost(currentWebView),
                   let body = message.body as? [String: Any],
                   let password = body["password"] as? String, !password.isEmpty else { return }
             let username = (body["username"] as? String) ?? ""
