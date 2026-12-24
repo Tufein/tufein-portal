@@ -29,7 +29,8 @@ SwiftUI + WKWebView, geen externe dependencies. Deployment target iOS 17.
   Voor echt automatisch installeren is een betaald Apple-account nodig
   (TestFlight publiceert dan OTA-updates zonder de 7-dagenlimiet).
   De controle leest de openbare repo `Tufein/tufein-portal`; de bijbehorende
-  release en AltStore-bron zijn dus ook openbaar bereikbaar.
+  release en AltStore-bron zijn dus ook openbaar bereikbaar. (De oudere
+  privérepo `Tufein/TufeinPortal` is alleen nog archief.)
 - **Scherm blijft aan** zolang de portal openstaat (`isIdleTimerDisabled`),
   handig als dashboard op een standaard.
 - **Alleen mail/bel/sms-links** gaan naar een externe app; alle andere
