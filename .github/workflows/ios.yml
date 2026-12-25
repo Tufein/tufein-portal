@@ -116,8 +116,17 @@ jobs:
             "news": []
           }
           EOF
+          # Release-notes: laatste commits sinds de vorige publicatie (max 12),
+          # plus de installatie-uitleg. De app toont een deel hiervan in de
+          # OTA-melding.
+          RECENT=$(git log -12 --pretty=format:'- %s' | head -c 1500)
+          if [ -z "$RECENT" ]; then RECENT="- Automatische build van main"; fi
           NOTES="Versie: $VERSION
-          Nieuwste automatische iOS-build van main (commit ${{ github.sha }}). Unsigned IPA: installeer over de oude versie heen via Sideloadly, of voeg altstore-source.json uit deze release toe als bron in AltStore."
+
+          Wat er nieuw is:
+          $RECENT
+
+          Installatie: download TufeinPortal-unsigned.ipa en installeer hem over de oude versie heen via Sideloadly; je login blijft bewaard. Of voeg altstore-source.json uit deze release toe als bron in AltStore."
           if gh release view latest-ios --repo "$REPO" >/dev/null 2>&1; then
             gh release upload latest-ios TufeinPortal-unsigned.ipa altstore-source.json --repo "$REPO" --clobber
             gh release edit latest-ios --repo "$REPO" --prerelease --title "Tufein Portal iOS $VERSION" --notes "$NOTES"

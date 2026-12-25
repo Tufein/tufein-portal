@@ -1,7 +1,9 @@
 import Foundation
 import LocalAuthentication
+import Network
 import Security
 import SwiftUI
+import UIKit
 import WebKit
 
 // Zelfde kleuren als het Android-thema en het Homarr-startpunt.
@@ -39,6 +41,7 @@ final class WebState: ObservableObject {
     struct UpdateInfo {
         let version: String
         let url: URL
+        let notes: String
     }
 
     @Published var updateInfo: UpdateInfo?
@@ -47,13 +50,30 @@ final class WebState: ObservableObject {
 
     // MARK: - App-vergrendeling (Face ID / toestelcode, opt-in)
 
-    @Published var appLockEnabled: Bool = UserDefaults.standard.bool(forKey: "tufein.appLockEnabled") {
+    @Published var appLockEnabled: Bool = PortalSettings.appLockEnabled {
         didSet {
-            UserDefaults.standard.set(appLockEnabled, forKey: "tufein.appLockEnabled")
+            PortalSettings.appLockEnabled = appLockEnabled
             if !appLockEnabled { isLocked = false }
         }
     }
-    @Published var isLocked: Bool = UserDefaults.standard.bool(forKey: "tufein.appLockEnabled")
+    @Published var isLocked: Bool = PortalSettings.appLockEnabled
+
+    // MARK: - 2.0: weergave, herstel, snelle start en diagnostiek
+
+    @Published var viewMode: PortalViewMode = PortalSettings.viewMode {
+        didSet { PortalSettings.viewMode = viewMode }
+    }
+    @Published var showSettings = false
+    @Published var networkConnected = true
+    @Published var lastErrorMessage = "Geen"
+    @Published var reloadCount = 0
+    @Published var downloadFiles: [PortalDownloadFile] = PortalDownloadFile.list()
+    @Published var snapshot: UIImage?
+    @Published var showSnapshot = true
+
+    var currentVersionText: String {
+        "\(Self.currentVersion) (build \(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"))"
+    }
     private var isUnlocking = false
 
     func lockIfEnabled() {
@@ -97,7 +117,8 @@ final class WebState: ObservableObject {
                   let releaseURL = URL(string: htmlURLString),
                   let latest = Self.firstVersion(in: json["name"] as? String) ?? Self.firstVersion(in: json["body"] as? String),
                   Self.isNewer(latest, than: Self.currentVersion) else { return }
-            await MainActor.run { self.updateInfo = UpdateInfo(version: latest, url: releaseURL) }
+            let notes = (json["body"] as? String) ?? ""
+            await MainActor.run { self.updateInfo = UpdateInfo(version: latest, url: releaseURL, notes: notes) }
         }
     }
 
@@ -133,18 +154,94 @@ final class WebState: ObservableObject {
     }
 
     func reloadLast() {
+        reloadCount += 1
         pendingCommand = PendingCommand(command: .reload)
     }
+
+    func refreshDownloads() {
+        downloadFiles = PortalDownloadFile.list()
+    }
+
+    /// Laad de laatst bewaarde dashboard-snapshot voor de snelle start.
+    func loadSnapshot() {
+        guard let data = try? Data(contentsOf: PortalDownloadFile.snapshotURL),
+              let image = UIImage(data: data) else { return }
+        snapshot = image
+    }
+
+    func saveSnapshot(_ image: UIImage) {
+        // Kleine JPEG op schermbreedte, voldoende voor een vlotte overgang.
+        let maxWidth: CGFloat = 720
+        let scale = min(1, maxWidth / max(image.size.width, 1))
+        let target = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        let renderer = UIGraphicsImageRenderer(size: target)
+        let scaled = renderer.image { _ in image.draw(in: CGRect(origin: .zero, size: target)) }
+        guard let data = scaled.jpegData(compressionQuality: 0.65) else { return }
+        try? data.write(to: PortalDownloadFile.snapshotURL, options: .atomic)
+        DispatchQueue.main.async { self.snapshot = scaled }
+    }
+}
+
+/// Volgt de netwerkverbinding en laat de app weten wanneer die terugkomt.
+final class ConnectivityMonitor: ObservableObject {
+    private let monitor = NWPathMonitor()
+    private let queue = DispatchQueue(label: "cloud.tufein.portal.network")
+
+    @Published var isConnected: Bool = true
+    @Published var interfaceText: String = "Wifi"
+
+    init() {
+        monitor.pathUpdateHandler = { [weak self] path in
+            let connected = path.status == .satisfied
+            let via = path.usesInterfaceType(.wifi) ? "Wifi"
+                : path.usesInterfaceType(.cellular) ? "Mobiele data"
+                : path.usesInterfaceType(.wiredEthernet) ? "Bedraad"
+                : "Offline"
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let wasConnected = self.isConnected
+                self.isConnected = connected
+                self.interfaceText = connected ? via : "Offline"
+                // Automatisch herstel zodra de verbinding terug is na een
+                // onderbreking — géén handmatige tik nodig.
+                if connected && !wasConnected {
+                    NotificationCenter.default.post(name: .portalNetworkRestored, object: nil)
+                }
+            }
+        }
+        monitor.start(queue: queue)
+    }
+
+    deinit { monitor.cancel() }
+}
+
+extension Notification.Name {
+    static let portalNetworkRestored = Notification.Name("cloud.tufein.portal.networkRestored")
 }
 
 struct ContentView: View {
     @StateObject private var webState = WebState()
+    @StateObject private var connectivity = ConnectivityMonitor()
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack {
             WebViewRepresentable(state: webState)
+                .id(webState.viewMode)
+
+            // Snelle start: laatste dashboard-beeld over de laadfase heen,
+            // vervaagt zodra de echte pagina klaar is.
+            if let snapshot = webState.snapshot, webState.showSnapshot, !webState.loadFailed {
+                Image(uiImage: snapshot)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
 
             progressBar
 
@@ -168,20 +265,34 @@ struct ContentView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.portalBackground)
+        .animation(.easeOut(duration: 0.35), value: webState.showSnapshot)
         .animation(.easeOut(duration: 0.25), value: webState.loadFailed)
         .animation(.easeOut(duration: 0.25), value: webState.updateInfo?.version)
         .animation(.easeOut(duration: 0.25), value: webState.isLocked)
         .preferredColorScheme(.dark)
+        .sheet(isPresented: $webState.showSettings) {
+            PortalSettingsView(webState: webState, connectivity: connectivity)
+        }
         .onAppear {
             // Dashboard blijft wakker zolang de portal openstaat.
             UIApplication.shared.isIdleTimerDisabled = true
+            webState.loadSnapshot()
             webState.checkForUpdate()
             webState.unlock()
+            webState.networkConnected = connectivity.isConnected
+        }
+        .onReceive(connectivity.$isConnected) { connected in
+            webState.networkConnected = connected
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .portalNetworkRestored)) { _ in
+            // Netwerk terug na onderbreking: herlaad vanzelf.
+            webState.reloadLast()
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 webState.checkForUpdate()
                 webState.unlock()
+                webState.refreshDownloads()
             }
             if phase == .background {
                 webState.lockIfEnabled()
@@ -248,6 +359,14 @@ struct ContentView: View {
                 .font(.subheadline)
                 .foregroundStyle(Color.portalMuted)
                 .fixedSize(horizontal: false, vertical: true)
+
+            if !update.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(String(update.notes.trimmingCharacters(in: .whitespacesAndNewlines).prefix(220)))
+                    .font(.caption)
+                    .foregroundStyle(Color.portalMuted.opacity(0.8))
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             Button {
                 openURL(update.url)
@@ -505,18 +624,255 @@ enum AutoLoginStore {
 /// Full-screen WKWebView zonder eigen toolbar of URL-balk — dat ís de app.
 /// Cookies blijven bewaard in de standaard (persistente) data store, zodat
 /// de Pangolin-login en Homarr-sessie over app-herstarts heen blijven staan.
+// MARK: - 2.0: Instellingen & downloadbeheer
+
+struct PortalSettingsView: View {
+    @ObservedObject var webState: WebState
+    @ObservedObject var connectivity: ConnectivityMonitor
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var showDownloads = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(PortalViewMode.allCases) { mode in
+                        Button {
+                            guard webState.viewMode != mode else { return }
+                            // De WebView wordt opnieuw opgebouwd met de nieuwe
+                            // viewport; de ingelogde cookies blijven bewaard.
+                            webState.viewMode = mode
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(mode.title)
+                                        .foregroundStyle(Color.portalText)
+                                    Text(mode.subtitle)
+                                        .font(.caption)
+                                        .foregroundStyle(Color.portalMuted)
+                                }
+                                Spacer()
+                                if webState.viewMode == mode {
+                                    Image(systemName: "checkmark")
+                                        .foregroundStyle(Color.portalAccent)
+                                }
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Weergave")
+                } footer: {
+                    Text("Desktop geeft je de vrijheid om Homarr-tegels op de iPhone te schikken zoals op een computer.")
+                }
+
+                Section {
+                    Toggle("Face ID-vergrendeling", isOn: $webState.appLockEnabled)
+                        .tint(Color.portalAccent)
+                    if webState.appLockEnabled {
+                        Button("Nu vergrendelen") {
+                            webState.isLocked = true
+                            dismiss()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                                webState.unlock()
+                            }
+                        }
+                        .foregroundStyle(Color.portalAccent)
+                    }
+                } header: {
+                    Text("Beveiliging")
+                } footer: {
+                    Text("Vergrendelt bij openen en zodra je terugkomt uit de achtergrond. Ontgrendelen met Face ID of toestelcode.")
+                }
+
+                Section {
+                    HStack {
+                        Text("Opgeslagen inloggegevens")
+                        Spacer()
+                        Text(AutoLoginStore.hasCredentials ? "Aanwezig" : "Geen")
+                            .foregroundStyle(AutoLoginStore.hasCredentials ? Color.portalAccent : Color.portalMuted)
+                    }
+                    Button("Inloggegevens wissen", role: .destructive) {
+                        AutoLoginStore.clear()
+                    }
+                    .disabled(!AutoLoginStore.hasCredentials)
+                } header: {
+                    Text("Automatisch inloggen")
+                } footer: {
+                    Text("Alleen lokaal in de sleutelbos van dit toestel, nooit gesynchroniseerd. Na het wissen log je één keer handmatig in om ze opnieuw op te slaan.")
+                }
+
+                Section {
+                    HStack {
+                        Text("Huidige versie")
+                        Spacer()
+                        Text(webState.currentVersionText)
+                            .foregroundStyle(Color.portalMuted)
+                    }
+                    Button("Controleer op updates") {
+                        webState.checkForUpdate(force: true)
+                    }
+                    .foregroundStyle(Color.portalAccent)
+                    Button("Open releasepagina") {
+                        openURL(URL(string: "https://github.com/Tufein/tufein-portal/releases/tag/latest-ios")!)
+                    }
+                    .foregroundStyle(Color.portalAccent)
+                } header: {
+                    Text("Updates")
+                }
+
+                Section {
+                    Button("Downloads (\(webState.downloadFiles.count))") {
+                        webState.refreshDownloads()
+                        showDownloads = true
+                    }
+                    .foregroundStyle(Color.portalAccent)
+                    HStack {
+                        Text("Verbinding")
+                        Spacer()
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(webState.networkConnected ? Color.portalAccent : Color.portalRose)
+                                .frame(width: 8, height: 8)
+                            Text(connectivity.interfaceText)
+                                .foregroundStyle(Color.portalMuted)
+                        }
+                    }
+                    HStack {
+                        Text("Herladen sinds start")
+                        Spacer()
+                        Text("\(webState.reloadCount)")
+                            .foregroundStyle(Color.portalMuted)
+                    }
+                    HStack {
+                        Text("Laatste fout")
+                        Spacer()
+                        Text(webState.lastErrorMessage)
+                            .foregroundStyle(Color.portalMuted)
+                            .lineLimit(1)
+                    }
+                    HStack {
+                        Text("Startpunt")
+                        Spacer()
+                        Text(PortalConfig.startURL.host ?? "start.tufein.cloud")
+                            .foregroundStyle(Color.portalMuted)
+                    }
+                } header: {
+                    Text("Status & downloads")
+                } footer: {
+                    Text("Tufein Portal · open source, zonder tracking of externe diensten. Lang indrukken op de portal opent dit menu ook.")
+                }
+            }
+            .navigationTitle("Instellingen")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Klaar") { dismiss() }
+                        .foregroundStyle(Color.portalAccent)
+                }
+            }
+            .sheet(isPresented: $showDownloads) {
+                PortalDownloadsView(webState: webState)
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+}
+
+struct PortalDownloadsView: View {
+    @ObservedObject var webState: WebState
+    @Environment(\.dismiss) private var dismiss
+    @State private var sharingFile: PortalDownloadFile?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if webState.downloadFiles.isEmpty {
+                    VStack(spacing: 12) {
+                        Image(systemName: "folder")
+                            .font(.system(size: 40))
+                            .foregroundStyle(Color.portalMuted.opacity(0.6))
+                        Text("Nog geen downloads")
+                            .font(.headline)
+                            .foregroundStyle(Color.portalText)
+                        Text("Bestanden die je vanuit Homarr downloadt verschijnen hier en gaan ook via het deelblad naar Bestanden.")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.portalMuted)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 32)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    List {
+                        ForEach(webState.downloadFiles) { file in
+                            HStack(spacing: 12) {
+                                Image(systemName: "doc.fill")
+                                    .foregroundStyle(Color.portalAccent)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(file.name)
+                                        .foregroundStyle(Color.portalText)
+                                        .lineLimit(1)
+                                    Text("\(file.sizeText) · \(file.modifiedText)")
+                                        .font(.caption)
+                                        .foregroundStyle(Color.portalMuted)
+                                }
+                                Spacer()
+                                Button {
+                                    sharingFile = file
+                                } label: {
+                                    Image(systemName: "square.and.arrow.up")
+                                        .foregroundStyle(Color.portalAccent)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Delen: \(file.name)")
+                            }
+                        }
+                        .onDelete { offsets in
+                            for index in offsets {
+                                let file = webState.downloadFiles[index]
+                                try? FileManager.default.removeItem(at: file.url)
+                            }
+                            webState.refreshDownloads()
+                        }
+                    }
+                }
+            }
+            .background(Color.portalBackground)
+            .navigationTitle("Downloads")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Klaar") { dismiss() }
+                        .foregroundStyle(Color.portalAccent)
+                }
+            }
+            .sheet(item: $sharingFile) { file in
+                PortalShareSheet(items: [file.url])
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+}
+
+/// Klein wrappertje voor het iOS-deelblad vanuit SwiftUI.
+struct PortalShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+
 struct WebViewRepresentable: UIViewRepresentable {
     @ObservedObject var state: WebState
 
-    /// Forceer een brede desktop-viewport (1280px), zodat Homarr op de iPhone
-    /// altijd de desktop-layout gebruikt: tegels zijn dan vrij te schikken en
-    /// te resizen zoals op een computer. De pagina schaalt mee op het scherm;
-    /// pinchen om te zoomen blijft werken. Een MutationObserver herstelt de
-    /// viewport als de pagina later zelf een andere meta-viewport zet
-    /// (Next.js/Homarr doet dat), en stopt na 5 seconden vanzelf.
-    private static let desktopViewportScript = """
+    /// Viewport op de gekozen breedte (2.0: instelbaar via Instellingen → Weergave).
+    /// Een MutationObserver herstelt hem als de pagina later zelf een andere
+    /// meta-viewport zet (Next.js/Homarr doet dat), en stopt na 5 seconden.
+    private static func viewportScript(width: Int) -> String {
+        """
     (function () {
-      var desired = 'width=1280, initial-scale=1';
+      var desired = 'width=\(width), initial-scale=1';
       function fix() {
         var m = document.querySelector('meta[name="viewport"]');
         if (!m) {
@@ -539,6 +895,7 @@ struct WebViewRepresentable: UIViewRepresentable {
       setTimeout(function () { obs.disconnect(); apply(); }, 5000);
     })();
     """
+    }
 
     /// Automatisch inloggen, twee kanten:
     /// 1) Vastleggen — zodra de gebruiker zelf op een inlogknop drukt of het
@@ -629,8 +986,10 @@ struct WebViewRepresentable: UIViewRepresentable {
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         // Desktop-viewport: Homarr toont op de iPhone de desktop-layout, zodat
         // het dashboard vrij te schikken en te resizen is (zie script hierboven).
+        let viewportWidth = state.viewMode.viewportWidth(
+            isPad: UIDevice.current.userInterfaceIdiom == .pad)
         configuration.userContentController.addUserScript(
-            WKUserScript(source: Self.desktopViewportScript,
+            WKUserScript(source: Self.viewportScript(width: viewportWidth),
                          injectionTime: .atDocumentStart,
                          forMainFrameOnly: true))
         // Automatisch inloggen: formuliergegevens vastleggen én op verzoek
@@ -768,10 +1127,22 @@ struct WebViewRepresentable: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             webView.scrollView.refreshControl?.endRefreshing()
             DispatchQueue.main.async { [weak self] in
-                self?.state.progress = 1
-                self?.state.loadFailed = false
+                guard let self else { return }
+                self.state.progress = 1
+                self.state.loadFailed = false
+                self.state.showSnapshot = false
             }
             attemptAutoLogin(webView)
+            // Snelle start: bewaar een lichte snapshot van het geladen dashboard.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                guard let self,
+                      let host = webView.url?.host?.lowercased(),
+                      host.hasSuffix(".tufein.cloud") else { return }
+                webView.takeSnapshot(with: nil) { image, _ in
+                    guard let image else { return }
+                    self.state.saveSnapshot(image)
+                }
+            }
         }
 
         // MARK: - Automatisch inloggen
@@ -810,6 +1181,9 @@ struct WebViewRepresentable: UIViewRepresentable {
             while let presented = top.presentedViewController { top = presented }
 
             let sheet = UIAlertController(title: "Tufein Portal", message: nil, preferredStyle: .actionSheet)
+            sheet.addAction(UIAlertAction(title: "Instellingen…", style: .default) { [weak self] _ in
+                self?.state.showSettings = true
+            })
             sheet.addAction(UIAlertAction(title: "Herladen", style: .default) { [weak self] _ in
                 self?.webView?.reload()
             })
@@ -857,8 +1231,10 @@ struct WebViewRepresentable: UIViewRepresentable {
             // Afgebroken ladingen (nieuwe navigatie/redirect) zijn geen foutscherm.
             guard nsError.domain != NSURLErrorDomain || nsError.code != NSURLErrorCancelled else { return }
             DispatchQueue.main.async { [weak self] in
-                self?.state.progress = 1
-                self?.state.loadFailed = true
+                guard let self else { return }
+                self.state.progress = 1
+                self.state.loadFailed = true
+                self.state.lastErrorMessage = nsError.localizedDescription
             }
         }
 
@@ -907,6 +1283,7 @@ struct WebViewRepresentable: UIViewRepresentable {
                 guard let self, let fileURL = self.lastDownloadURL, let webView = self.webView else { return }
                 self.lastDownloadURL = nil
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
+                self.state.refreshDownloads()
 
                 // Deel-/opsla-blad tonen (o.a. "Bewaar in Bestanden").
                 guard var presenter = webView.window?.rootViewController else { return }

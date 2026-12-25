@@ -41,6 +41,14 @@ SwiftUI + WKWebView, geen externe dependencies. Deployment target iOS 17.
 - **Launchescreen** met het echte app-icoon gecentreerd op `#06080D`;
   geen linkmenu's/tikflitsen en een donkere WebView-achtergrond voor een
   native gevoel; haptische feedback bij downloads.
+- **Instellingenpagina** (via 1,5 s lang drukken → *Instellingen…*):
+  weergavemodus (Desktop/Telefoon/Automatisch), Face ID, inloggegevens
+  wissen, updatecontrole, downloadbeheer, verbindings- en foutstatus.
+- **Automatisch herstel**: zodra de verbinding terugkomt na een onderbreking
+  herlaadt de portal zichzelf. **Snelle start**: een lokale snapshot van het
+  laatste dashboard verschijnt direct bij het openen en vervaagt zodra de
+  echte pagina klaar is.
+- Volledige roadmap: `docs/ROADMAP-IOS.md` (fases A–F).
 - **Alleen mail/bel/sms-links** gaan naar een externe app; alle andere
   schema's worden geblokkeerd.
 - **Externe startlinks** (universal links) alleen als https naar
