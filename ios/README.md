@@ -48,6 +48,16 @@ SwiftUI + WKWebView, geen externe dependencies. Deployment target iOS 17.
   herlaadt de portal zichzelf. **Snelle start**: een lokale snapshot van het
   laatste dashboard verschijnt direct bij het openen en vervaagt zodra de
   echte pagina klaar is.
+- **3.0 — meerdere portalen**: elk profiel heeft een eigen start-URL,
+  eigen afgeschermde cookies (`WKWebsiteDataStore`) en eigen bewaarde
+  inloggegevens. Beheren via Instellingen → *Portalen*.
+- **3.0 — Snelbediening**: lang op het thuisscherm-icoon voor *Open portal*,
+  *Herlaad*, *Instellingen*; Siri/Spotlight kennen "Open Tufein Portal" en
+  "Herlaad Tufein Portal"; ook aan de Actieknop te koppelen.
+- **3.0 — ntfy-meldingen** (opt-in): abonneer op je eigen HTTPS-ntfy-topic;
+  tik op een melding om de gekoppelde pagina direct in de portal te openen.
+- **3.0 — release-integriteit**: CI controleert de IPA met `unzip -t` en
+  publiceert een SHA-256-checksum bij elke `latest-ios`.
 - Volledige roadmap: `docs/ROADMAP-IOS.md` (fases A–F).
 - **Alleen mail/bel/sms-links** gaan naar een externe app; alle andere
   schema's worden geblokkeerd.

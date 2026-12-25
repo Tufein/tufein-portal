@@ -87,6 +87,74 @@ enum PortalSettings {
         get { defaults.bool(forKey: appLockKey) }
         set { defaults.set(newValue, forKey: appLockKey) }
     }
+
+    // 3.0: profielen, meldingen en identificatie
+    private static let profilesKey = "tufein.profiles"
+    private static let activeProfileKey = "tufein.activeProfile"
+
+    static var ntfyEndpoint: String {
+        get { defaults.string(forKey: "tufein.ntfyEndpoint") ?? "" }
+        set { defaults.set(newValue, forKey: "tufein.ntfyEndpoint") }
+    }
+
+    static var notificationsEnabled: Bool {
+        get { defaults.bool(forKey: "tufein.notificationsEnabled") }
+        set { defaults.set(newValue, forKey: "tufein.notificationsEnabled") }
+    }
+}
+
+/// 3.0: één profiel = eigen start-URL, eigen afgeschermde cookie-jar
+/// (`WKWebsiteDataStore(forIdentifier:)`) en eigen sleutelbos-items.
+struct PortalProfile: Identifiable, Codable, Equatable {
+    let id: UUID
+    var name: String
+    var startURL: String
+
+    var dataStoreIdentifier: UUID { id }
+
+    static let home = PortalProfile(
+        id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+        name: "Thuis",
+        startURL: "https://start.tufein.cloud/")
+
+    var resolvedURL: URL {
+        URL(string: startURL).flatMap { PortalConfig.isAllowedStartURL($0) ? $0 : PortalConfig.startURL }
+            ?? PortalConfig.startURL
+    }
+}
+
+enum PortalProfiles {
+    private static let defaults = UserDefaults.standard
+    private static let listKey = "tufein.profiles"
+    private static let activeKey = "tufein.activeProfile"
+
+    static var all: [PortalProfile] {
+        get {
+            guard let data = defaults.data(forKey: listKey),
+                  let list = try? JSONDecoder().decode([PortalProfile].self, from: data),
+                  !list.isEmpty else { return [.home] }
+            return list
+        }
+        set {
+            guard let data = try? JSONEncoder().encode(newValue) else { return }
+            defaults.set(data, forKey: listKey)
+        }
+    }
+
+    static var activeID: UUID {
+        get {
+            if let raw = defaults.string(forKey: activeKey),
+               let uuid = UUID(uuidString: raw), all.contains(where: { $0.id == uuid }) {
+                return uuid
+            }
+            return PortalProfile.home.id
+        }
+        set { defaults.set(newValue.uuidString, forKey: activeKey) }
+    }
+
+    static var active: PortalProfile {
+        all.first { $0.id == activeID } ?? .home
+    }
 }
 
 /// Bestand in `Documenten/Downloads`, voor het downloadbeheer in Instellingen.

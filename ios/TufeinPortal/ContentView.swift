@@ -4,6 +4,7 @@ import Network
 import Security
 import SwiftUI
 import UIKit
+import UserNotifications
 import WebKit
 
 // Zelfde kleuren als het Android-thema en het Homarr-startpunt.
@@ -62,6 +63,17 @@ final class WebState: ObservableObject {
 
     @Published var viewMode: PortalViewMode = PortalSettings.viewMode {
         didSet { PortalSettings.viewMode = viewMode }
+    }
+    @Published var profiles: [PortalProfile] = PortalProfiles.all
+    @Published var activeProfileID: UUID = PortalProfiles.activeID {
+        didSet {
+            PortalProfiles.activeID = activeProfileID
+            reloadCount += 1
+        }
+    }
+
+    var activeProfile: PortalProfile {
+        profiles.first { $0.id == activeProfileID } ?? .home
     }
     @Published var showSettings = false
     @Published var networkConnected = true
@@ -146,7 +158,7 @@ final class WebState: ObservableObject {
     }
 
     func loadHome() {
-        pendingCommand = PendingCommand(command: .load(PortalConfig.startURL))
+        pendingCommand = PendingCommand(command: .load(activeProfile.resolvedURL))
     }
 
     func loadExternal(_ url: URL) {
@@ -228,7 +240,7 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             WebViewRepresentable(state: webState)
-                .id(webState.viewMode)
+                .id("\(webState.viewMode.rawValue)-\(webState.activeProfileID.uuidString)")
 
             // Snelle start: laatste dashboard-beeld over de laadfase heen,
             // vervaagt zodra de echte pagina klaar is.
@@ -280,9 +292,23 @@ struct ContentView: View {
             webState.checkForUpdate()
             webState.unlock()
             webState.networkConnected = connectivity.isConnected
+            if PortalSettings.notificationsEnabled { NtfyMonitor.shared.start() }
         }
         .onReceive(connectivity.$isConnected) { connected in
             webState.networkConnected = connected
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .portalQuickAction)) { output in
+            guard let type = output.object as? String else { return }
+            if type == "cloud.tufein.portal.reload" {
+                webState.reloadLast()
+            } else if type == "cloud.tufein.portal.settings" {
+                webState.showSettings = true
+            }
+            // "open" vereist geen actie: de app wordt al op de portal geopend.
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .portalOpenURL)) { output in
+            guard let url = output.object as? URL else { return }
+            webState.loadExternal(url)
         }
         .onReceive(NotificationCenter.default.publisher(for: .portalNetworkRestored)) { _ in
             // Netwerk terug na onderbreking: herlaad vanzelf.
@@ -579,9 +605,20 @@ enum AutoLoginStore {
         ]
     }
 
-    static func save(username: String, password: String) {
-        saveItem(account: "username", value: username)
-        saveItem(account: "password", value: password)
+    /// Achtervoegsel per profiel zodat twee portalen nooit elkaars login zien.
+    /// Het standaardprofiel "Thuis" gebruikt de oorspronkelijke sleutels, zodat
+    /// een update van 2.x naar 3.0 de opgeslagen login behoudt.
+    private static func accounts(for profileID: UUID) -> (user: String, pass: String) {
+        if profileID == PortalProfile.home.id {
+            return ("username", "password")
+        }
+        return ("username-\(profileID.uuidString)", "password-\(profileID.uuidString)")
+    }
+
+    static func save(username: String, password: String, profileID: UUID = PortalProfile.home.id) {
+        let keys = accounts(for: profileID)
+        saveItem(account: keys.user, value: username)
+        saveItem(account: keys.pass, value: password)
     }
 
     private static func saveItem(account: String, value: String) {
@@ -598,9 +635,10 @@ enum AutoLoginStore {
         }
     }
 
-    static func load() -> (username: String, password: String)? {
-        guard let password = loadItem(account: "password"), !password.isEmpty else { return nil }
-        return (username: loadItem(account: "username") ?? "", password: password)
+    static func load(profileID: UUID = PortalProfile.home.id) -> (username: String, password: String)? {
+        let keys = accounts(for: profileID)
+        guard let password = loadItem(account: keys.pass), !password.isEmpty else { return nil }
+        return (username: loadItem(account: keys.user) ?? "", password: password)
     }
 
     private static func loadItem(account: String) -> String? {
@@ -613,12 +651,15 @@ enum AutoLoginStore {
         return String(data: data, encoding: .utf8)
     }
 
-    static func clear() {
-        SecItemDelete(query("username") as CFDictionary)
-        SecItemDelete(query("password") as CFDictionary)
+    static func clear(profileID: UUID = PortalProfile.home.id) {
+        let keys = accounts(for: profileID)
+        SecItemDelete(query(keys.user) as CFDictionary)
+        SecItemDelete(query(keys.pass) as CFDictionary)
     }
 
-    static var hasCredentials: Bool { load() != nil }
+    static func hasCredentials(profileID: UUID = PortalProfile.home.id) -> Bool {
+        load(profileID: profileID) != nil
+    }
 }
 
 /// Full-screen WKWebView zonder eigen toolbar of URL-balk — dat ís de app.
@@ -632,10 +673,34 @@ struct PortalSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var showDownloads = false
+    @State private var showProfiles = false
+    @State private var ntfyInput: String = PortalSettings.ntfyEndpoint
 
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Actief profiel")
+                            Text(webState.activeProfile.startURL)
+                                .font(.caption)
+                                .foregroundStyle(Color.portalMuted)
+                        }
+                        Spacer()
+                        Text(webState.activeProfile.name)
+                            .foregroundStyle(Color.portalAccent)
+                    }
+                    Button("Beheer portalen…") {
+                        showProfiles = true
+                    }
+                    .foregroundStyle(Color.portalAccent)
+                } header: {
+                    Text("Portalen")
+                } footer: {
+                    Text("Elk profiel heeft een eigen ingelogde sessie en eigen bewaarde inloggegevens.")
+                }
+
                 Section {
                     ForEach(PortalViewMode.allCases) { mode in
                         Button {
@@ -686,20 +751,41 @@ struct PortalSettingsView: View {
                 }
 
                 Section {
+                    let hasCreds = AutoLoginStore.hasCredentials(profileID: webState.activeProfile.id)
                     HStack {
                         Text("Opgeslagen inloggegevens")
                         Spacer()
-                        Text(AutoLoginStore.hasCredentials ? "Aanwezig" : "Geen")
-                            .foregroundStyle(AutoLoginStore.hasCredentials ? Color.portalAccent : Color.portalMuted)
+                        Text(hasCreds ? "Aanwezig" : "Geen")
+                            .foregroundStyle(hasCreds ? Color.portalAccent : Color.portalMuted)
                     }
                     Button("Inloggegevens wissen", role: .destructive) {
-                        AutoLoginStore.clear()
+                        AutoLoginStore.clear(profileID: webState.activeProfile.id)
                     }
-                    .disabled(!AutoLoginStore.hasCredentials)
+                    .disabled(!hasCreds)
                 } header: {
                     Text("Automatisch inloggen")
                 } footer: {
-                    Text("Alleen lokaal in de sleutelbos van dit toestel, nooit gesynchroniseerd. Na het wissen log je één keer handmatig in om ze opnieuw op te slaan.")
+                    Text("Alleen lokaal in de sleutelbos van dit toestel, nooit gesynchroniseerd, en gescheiden per profiel.")
+                }
+
+                Section {
+                    TextField("https://ntfy.sh/jouw-topic", text: $ntfyInput)
+                        .textInputAutocapitalization(.never)
+                        .keyboardType(.URL)
+                        .autocorrectionDisabled()
+                        .onChange(of: ntfyInput) { _, value in
+                            PortalSettings.ntfyEndpoint = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                        }
+                    Toggle("Meldingen van eigen ntfy-server", isOn: Binding(
+                        get: { PortalSettings.notificationsEnabled },
+                        set: { value in
+                            NtfyMonitor.shared.setEnabled(value)
+                        }))
+                    .tint(Color.portalAccent)
+                } header: {
+                    Text("Meldingen")
+                } footer: {
+                    Text("Optioneel: abonneer op je eigen ntfy-topic voor service-alerts. Tik op een melding om de bijbehorende pagina in de portal te openen. Geen derde-partij pushdienst.")
                 }
 
                 Section {
@@ -754,7 +840,7 @@ struct PortalSettingsView: View {
                     HStack {
                         Text("Startpunt")
                         Spacer()
-                        Text(PortalConfig.startURL.host ?? "start.tufein.cloud")
+                        Text(webState.activeProfile.resolvedURL.host ?? "start.tufein.cloud")
                             .foregroundStyle(Color.portalMuted)
                     }
                 } header: {
@@ -772,6 +858,9 @@ struct PortalSettingsView: View {
             }
             .sheet(isPresented: $showDownloads) {
                 PortalDownloadsView(webState: webState)
+            }
+            .sheet(isPresented: $showProfiles) {
+                PortalProfilesView(webState: webState)
             }
         }
         .preferredColorScheme(.dark)
@@ -861,6 +950,248 @@ struct PortalShareSheet: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+
+/// 3.0: profielbeheer. Nieuwe profielen zijn altijd https naar
+/// `tufein.cloud` of een subdomein, met een eigen afgeschermde cookie-jar.
+struct PortalProfilesView: View {
+    @ObservedObject var webState: WebState
+    @Environment(\.dismiss) private var dismiss
+    @State private var newName = ""
+    @State private var newURL = "https://"
+    @State private var validationError = ""
+
+    private var canAdd: Bool {
+        let url = URL(string: newURL.trimmingCharacters(in: .whitespacesAndNewlines))
+        return !newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && url.map(PortalConfig.isAllowedStartURL) ?? false
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(webState.profiles) { profile in
+                    Button {
+                        webState.activeProfileID = profile.id
+                        dismiss()
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(profile.name)
+                                    .foregroundStyle(Color.portalText)
+                                Text(profile.startURL)
+                                    .font(.caption)
+                                    .foregroundStyle(Color.portalMuted)
+                            }
+                            Spacer()
+                            if webState.activeProfileID == profile.id {
+                                Image(systemName: "checkmark")
+                                    .foregroundStyle(Color.portalAccent)
+                            }
+                        }
+                    }
+                }
+                .onDelete { offsets in
+                    for index in offsets {
+                        let profile = webState.profiles[index]
+                        guard profile.id != PortalProfile.home.id,
+                              profile.id != webState.activeProfileID else { continue }
+                        AutoLoginStore.clear(profileID: profile.id)
+                        WKWebsiteDataStore.remove(forIdentifier: profile.dataStoreIdentifier) { _ in }
+                        webState.profiles.remove(at: index)
+                    }
+                    PortalProfiles.all = webState.profiles
+                }
+
+                Section {
+                    TextField("Naam (bijv. Server 2)", text: $newName)
+                        .foregroundStyle(Color.portalText)
+                    TextField("https://start.tufein.cloud/", text: $newURL)
+                        .textInputAutocapitalization(.never)
+                        .keyboardType(.URL)
+                        .autocorrectionDisabled()
+                        .foregroundStyle(Color.portalText)
+                    if !validationError.isEmpty {
+                        Text(validationError)
+                            .font(.caption)
+                            .foregroundStyle(Color.portalRose)
+                    }
+                    Button("Profiel toevoegen") {
+                        guard let url = URL(string: newURL.trimmingCharacters(in: .whitespacesAndNewlines)),
+                              PortalConfig.isAllowedStartURL(url) else {
+                            validationError = "Alleen https naar tufein.cloud of een subdomein is toegestaan."
+                            return
+                        }
+                        let profile = PortalProfile(
+                            id: UUID(),
+                            name: newName.trimmingCharacters(in: .whitespacesAndNewlines),
+                            startURL: url.absoluteString)
+                        webState.profiles.append(profile)
+                        PortalProfiles.all = webState.profiles
+                        webState.activeProfileID = profile.id
+                        newName = ""
+                        newURL = "https://"
+                        validationError = ""
+                        dismiss()
+                    }
+                    .disabled(!canAdd)
+                    .foregroundStyle(Color.portalAccent)
+                } header: {
+                    Text("Nieuw profiel")
+                } footer: {
+                    Text("Het standaardprofiel 'Thuis' kan niet worden verwijderd. Elk profiel houdt zijn eigen login en cookies gescheiden.")
+                }
+            }
+            .navigationTitle("Portalen")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Klaar") { dismiss() }
+                        .foregroundStyle(Color.portalAccent)
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+}
+
+/// 3.0: optionele meldingen van een eigen ntfy-server. Streamt JSON-regels
+/// via URLSessionDataDelegate en toont lokale iOS-meldingen; een tik op de
+/// melding opent de bijbehorende URL binnen de app (allowlist van toegepast).
+final class NtfyMonitor: NSObject, ObservableObject, URLSessionDataDelegate {
+    static let shared = NtfyMonitor()
+
+    private var task: URLSessionDataTask?
+    private var buffer = Data()
+    @Published private(set) var lastMessage: String = ""
+
+    private override init() { super.init() }
+
+    func setEnabled(_ enabled: Bool) {
+        PortalSettings.notificationsEnabled = enabled
+        if enabled {
+            requestPermission { [weak self] granted in
+                guard let self else { return }
+                if granted { self.start() } else { PortalSettings.notificationsEnabled = false }
+            }
+        } else {
+            stop()
+        }
+    }
+
+    func start() {
+        stop()
+        let endpoint = PortalSettings.ntfyEndpoint
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !endpoint.isEmpty,
+              let base = URL(string: endpoint),
+              base.scheme == "https" else { return }
+        var components = URLComponents(url: base, resolvingAgainstBaseURL: false)
+        components?.queryItems = [URLQueryItem(name: "json", value: "")]
+        guard let url = components?.url else { return }
+        let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+        task = session.dataTask(with: URLRequest(url: url))
+        task?.resume()
+    }
+
+    func stop() {
+        task?.cancel()
+        task = nil
+        buffer = Data()
+    }
+
+    private func requestPermission(completion: @escaping (Bool) -> Void) {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            DispatchQueue.main.async { completion(granted) }
+        }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        buffer.append(data)
+        while let newline = buffer.firstIndex(of: 10) {
+            let line = Data(buffer[..<newline])
+            buffer.removeSubrange(...newline)
+            guard let json = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+                  (json["event"] as? String) == "message" else { continue }
+            let title = json["title"] as? String ?? "Tufein Portal"
+            let body = json["message"] as? String ?? ""
+            let link = json["url"] as? String
+            DispatchQueue.main.async {
+                self.lastMessage = body
+                self.deliver(title: title, body: body, link: link)
+            }
+        }
+        // Voorkom onbeperkt groeien bij een regel zonder newline.
+        if buffer.count > 64_000 { buffer.removeAll(keepingCapacity: true) }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        // Opnieuw proberen na een korte pauze zolang meldingen aanstaan.
+        if PortalSettings.notificationsEnabled {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
+                guard PortalSettings.notificationsEnabled else { return }
+                self?.start()
+            }
+        }
+    }
+
+    private func deliver(title: String, body: String, link: String?) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        if let link, let url = URL(string: link), PortalConfig.isAllowedStartURL(url) {
+            content.userInfo["portalURL"] = url.absoluteString
+        }
+        let request = UNNotificationRequest(
+            identifier: UUID().uuidString, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request)
+    }
+}
+
+/// Vangt meldingstikken en Home Screen Quick Actions op en stuurt ze naar
+/// de actieve portal via NotificationCenter.
+final class PortalAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        application.shortcutItems = [
+            UIApplicationShortcutItem(type: "cloud.tufein.portal.open",
+                                      localizedTitle: "Open portal",
+                                      localizedSubtitle: "Homarr direct openen",
+                                      icon: UIApplicationShortcutIcon(systemImageName: "house")),
+            UIApplicationShortcutItem(type: "cloud.tufein.portal.reload",
+                                      localizedTitle: "Herlaad",
+                                      localizedSubtitle: "Vernieuw het dashboard",
+                                      icon: UIApplicationShortcutIcon(systemImageName: "arrow.clockwise")),
+            UIApplicationShortcutItem(type: "cloud.tufein.portal.settings",
+                                      localizedTitle: "Instellingen",
+                                      localizedSubtitle: "Portalen, Face ID en updates",
+                                      icon: UIApplicationShortcutIcon(systemImageName: "gearshape")),
+        ]
+        return true
+    }
+
+    func application(_ application: UIApplication,
+                     performActionFor shortcutItem: UIApplicationShortcutItem,
+                     completionHandler: @escaping (Bool) -> Void) {
+        NotificationCenter.default.post(name: .portalQuickAction, object: shortcutItem.type)
+        completionHandler(true)
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        if let urlString = response.notification.request.content.userInfo["portalURL"] as? String,
+           let url = URL(string: urlString), PortalConfig.isAllowedStartURL(url) {
+            NotificationCenter.default.post(name: .portalOpenURL, object: url)
+        }
+        completionHandler()
+    }
+}
+
+extension Notification.Name {
+    static let portalQuickAction = Notification.Name("cloud.tufein.portal.quickAction")
+    static let portalOpenURL = Notification.Name("cloud.tufein.portal.openURL")
 }
 
 struct WebViewRepresentable: UIViewRepresentable {
@@ -980,7 +1311,15 @@ struct WebViewRepresentable: UIViewRepresentable {
         let configuration = WKWebViewConfiguration()
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
-        configuration.websiteDataStore = .default()
+        // 3.0: elk profiel heeft een eigen, afgeschermde cookie-/opslagjar.
+        // Voor het standaardprofiel gebruiken we .default() zodat bestaande
+        // Pangolin-sessies bij een update van 2.x onaangeroerd blijven.
+        if state.activeProfile.id == PortalProfile.home.id {
+            configuration.websiteDataStore = .default()
+        } else {
+            configuration.websiteDataStore = WKWebsiteDataStore(
+                forIdentifier: state.activeProfile.dataStoreIdentifier)
+        }
         // Geen automatische pop-ups; target=_blank gaat via de coordinator
         // naar dezelfde WebView (sessie blijft gedeeld).
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
@@ -1030,7 +1369,7 @@ struct WebViewRepresentable: UIViewRepresentable {
         webView.addGestureRecognizer(press)
 
         context.coordinator.attach(webView: webView)
-        webView.load(URLRequest(url: PortalConfig.startURL))
+        webView.load(URLRequest(url: state.activeProfile.resolvedURL))
         return webView
     }
 
@@ -1161,12 +1500,13 @@ struct WebViewRepresentable: UIViewRepresentable {
                   let body = message.body as? [String: Any],
                   let password = body["password"] as? String, !password.isEmpty else { return }
             let username = (body["username"] as? String) ?? ""
-            AutoLoginStore.save(username: username, password: password)
+            AutoLoginStore.save(username: username, password: password,
+                                profileID: state.activeProfile.id)
         }
 
         private func attemptAutoLogin(_ webView: WKWebView) {
             guard isAutoLoginHost(webView),
-                  let credentials = AutoLoginStore.load(),
+                  let credentials = AutoLoginStore.load(profileID: state.activeProfile.id),
                   let data = try? JSONSerialization.data(withJSONObject: [credentials.username, credentials.password]),
                   let args = String(data: data, encoding: .utf8) else { return }
             webView.evaluateJavaScript("if (window.__tufeinAutoLogin) { window.__tufeinAutoLogin.apply(null, \(args)); }", completionHandler: nil)
@@ -1206,9 +1546,10 @@ struct WebViewRepresentable: UIViewRepresentable {
                     top.present(info, animated: true)
                 }
             })
-            if AutoLoginStore.hasCredentials {
-                sheet.addAction(UIAlertAction(title: "Inloggegevens wissen", style: .destructive) { _ in
-                    AutoLoginStore.clear()
+            if AutoLoginStore.hasCredentials(profileID: state.activeProfile.id) {
+                sheet.addAction(UIAlertAction(title: "Inloggegevens wissen", style: .destructive) { [weak self] _ in
+                    guard let self else { return }
+                    AutoLoginStore.clear(profileID: self.state.activeProfile.id)
                 })
             }
             sheet.addAction(UIAlertAction(title: "Annuleer", style: .cancel))

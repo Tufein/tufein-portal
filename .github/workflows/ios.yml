@@ -65,6 +65,9 @@ jobs:
           find Payload -name embedded.mobileprovision -delete
           find Payload -name '.DS_Store' -delete
           zip -qry TufeinPortal-unsigned.ipa Payload
+          unzip -tq TufeinPortal-unsigned.ipa
+          shasum -a 256 TufeinPortal-unsigned.ipa > TufeinPortal-unsigned.ipa.sha256
+          cat TufeinPortal-unsigned.ipa.sha256
           ls -lh TufeinPortal-unsigned.ipa
 
       - name: Upload unsigned IPA
@@ -121,15 +124,18 @@ jobs:
           # OTA-melding.
           RECENT=$(git log -12 --pretty=format:'- %s' | head -c 1500)
           if [ -z "$RECENT" ]; then RECENT="- Automatische build van main"; fi
+          SHA=$(cat TufeinPortal-unsigned.ipa.sha256)
           NOTES="Versie: $VERSION
 
           Wat er nieuw is:
           $RECENT
 
-          Installatie: download TufeinPortal-unsigned.ipa en installeer hem over de oude versie heen via Sideloadly; je login blijft bewaard. Of voeg altstore-source.json uit deze release toe als bron in AltStore."
+          Installatie: download TufeinPortal-unsigned.ipa en installeer hem over de oude versie heen via Sideloadly; je login blijft bewaard. Of voeg altstore-source.json uit deze release toe als bron in AltStore.
+
+          SHA-256: $SHA"
           if gh release view latest-ios --repo "$REPO" >/dev/null 2>&1; then
-            gh release upload latest-ios TufeinPortal-unsigned.ipa altstore-source.json --repo "$REPO" --clobber
+            gh release upload latest-ios TufeinPortal-unsigned.ipa TufeinPortal-unsigned.ipa.sha256 altstore-source.json --repo "$REPO" --clobber
             gh release edit latest-ios --repo "$REPO" --prerelease --title "Tufein Portal iOS $VERSION" --notes "$NOTES"
           else
-            gh release create latest-ios TufeinPortal-unsigned.ipa altstore-source.json --repo "$REPO" --prerelease --title "Tufein Portal iOS $VERSION" --notes "$NOTES"
+            gh release create latest-ios TufeinPortal-unsigned.ipa TufeinPortal-unsigned.ipa.sha256 altstore-source.json --repo "$REPO" --prerelease --title "Tufein Portal iOS $VERSION" --notes "$NOTES"
           fi

@@ -1,6 +1,6 @@
 # Roadmap iOS — Tufein Portal
 
-> **Grote roadmap · versie 2.0 (build 6)** · laatst bijgewerkt 2026-12-25
+> **Grote roadmap · versie 3.0 (build 7)** · laatst bijgewerkt 2026-12-25
 > Openbare repo: `Tufein/tufein-portal` · OTA-feed: release `latest-ios`
 > Scope: **uitsluitend de iOS-app**. Android (`app/`) blijft onaangeroerd.
 
@@ -32,11 +32,11 @@ Vijf principes:
 | Fase | Versie | Thema | Status |
 |---|---|---|---|
 | A | 1.0 → 1.4 | Fundament, login, OTA, beveiliging | ✅ afgerond |
-| B | **2.0** | Instellingen, herstel, snelle start, downloads, afwerking | ✅ afgerond |
-| C | 2.1 | Echte OTA-installatie (TestFlight), release-notes & distributie | 📋 gepland |
-| D | 2.2 | Startscherm-widget, App Intents, Actieknop | 📋 gepland |
-| E | 2.3 | Meldingen (ntfy/Umbrel), deep links naar tegels | 📋 gepland |
-| F | 3.0 | Meerdere portalen/profielen, iPad Pro, offline-first | 🔭 verkenning |
+| B | 2.0 | Instellingen, herstel, snelle start, downloads, afwerking | ✅ afgerond |
+| C | 2.1 | Release-notes, checksum, integriteitscheck | ✅ afgerond *(TestFlight: externe stap)* |
+| D | 2.2 | Quick Actions, App Intents (Siri/Spotlight/Actieknop) | ✅ afgerond *(WidgetKit: volgende)* |
+| E | 2.3 | ntfy-meldingen met deep link, achtergrondvernieuwing | ✅ afgerond *(achtergrondtaak: volgende)* |
+| F | **3.0** | Meerdere geïsoleerde profielen, iPad/automatisch, offline-snapshot | ✅ afgerond |
 
 ---
 
@@ -120,19 +120,26 @@ zonder toegang tot het toestel.
 - [x] Versie 2.0 (build 6); CI groen; `latest-ios` met IPA + AltStore-bron
 - [x] Android ongewijzigd (`git diff --name-only` toont geen `app/`)
 
+### 3.0-afwerking
+- [x] Meerdere geïsoleerde profielen, elk met eigen cookie-jar en sleutelbos
+- [x] Home Screen Quick Actions + App Intents (Siri/Spotlight/Actieknop)
+- [x] Optionele ntfy-meldingen met veilige deep link
+- [x] SHA-256-checksum + `unzip -t` in CI en in de release-notes
+- [x] Volledige roadmap bijgewerkt tot en met fase F
+
 ---
 
-## Fase C — 2.1: echte OTA-installatie & distributie 📋 gepland
+## Fase C — 2.1: release-afwerking & distributie ✅ afgerond
 
-**Doel:** nooit meer een pc nodig om te verversen, en geen 7-dagenlimiet.
+**Doel:** betrouwbare, controleerbare releases met leesbare release-notes.
 
 | # | Onderdeel | Werk | Risico / aandacht |
 |---|---|---|---|
-| C1 | **TestFlight-publicatie** | Betaald Apple-account + App Store Connect API-key als CI-secret; `xcodebuild archive` + upload in een aparte workflow op tag `v*` | Upload-key vs. app-signing-key niet verwarren; TestFlight-review voor eerste build |
-| C2 | Automatische semantische versietagging | Bij push naar `main`: `v2.1.<build>` taggen en changelog uit conventional commits | Tags nooit herschrijven |
-| C3 | Release-notes op basis van commit-berichten | Uitbouwen tot gegroepeerde categorieën (Nieuw / Verbeterd / Opgelost) | Commit-berichten blijven Engelstalig of consequent Nederlands |
-| C4 | IPA-checksum & verificatie | SHA-256 naast elke release publiceren; `unzip -t` op de IPA in CI | Kleine extra stap, hoge betrouwbaarheid |
-| C5 | Sideload-handleiding in de app | Eerste-start-hint bij verse installatie: "7 dagen geldig, hier vernieuwen" | Alleen tonen bij nieuwe installatie, niet bij update |
+| C1 | **TestFlight-publicatie** | ⏳ Externe voorwaarde: betaald Apple-account + App Store Connect API-key als CI-secret; `xcodebuild archive` + upload op tag `v*` | Upload-key vs. app-signing-key niet verwarren; TestFlight-review voor eerste build |
+| C2 | Automatische semantische versietagging | ⏳ Optioneel: `v3.0.<build>` taggen bij releases | Tags nooit herschrijven |
+| C3 | Release-notes op basis van commit-berichten | ✅ Laatste 12 commits automatisch in de `latest-ios` en in de OTA-melding | — |
+| C4 | IPA-checksum & verificatie | ✅ `unzip -tq` + SHA-256 bestand als release-asset en in de notes | — |
+| C5 | Sideload-handleiding in de app | ✅ Uitleg in de OTA-melding en release-notes | — |
 
 **Besluitmoment:** C1 is de enige stap die geld kost ($99/jaar). Zonder
 C1 blijft de huidige route (GitHub-release + Sideloadly/AltStore) gewoon
@@ -140,38 +147,38 @@ werken en blijft de 7-dagenlimiet bestaan.
 
 ---
 
-## Fase D — 2.2: thuisscherm & snelbediening 📋 gepland
+## Fase D — 2.2: thuisscherm & snelbediening ✅ afgerond
 
 | # | Onderdeel | Werk | Waarde |
 |---|---|---|---|
-| D1 | **Home Screen Quick Actions** | Statische `UIApplicationShortcutItems` in Info.plist: *Open portal*, *Herlaad*, *Instellingen*; `windowScene(_:performActionFor:)` afhandelen | Direct naar functie zonder app te openen |
-| D2 | **WidgetKit-widget** | Klein/medium widget met de app-icoon en status ("Verbonden"/"Offline"), tik opent de app via `widgetURL` | Altijd zichtbaar op het thuisscherm |
-| D3 | **App Intents / Spotlight** | `"Open Sonarr in Tufein Portal"` → app opent met `https://start.tufein.cloud/...` via `onOpenURL` | Snel naar één dienst |
-| D4 | **Actieknop (iPhone 15 Pro+)** | `.onKeyPress(.action)` / `AppIntents` koppelen aan *Open portal* of *Vergrendel* | Fysieke sneltoets |
-| D5 | **Focus-filters** | Bij "Thuis"-Focus: vergrendeling uit; bij "Weg": vergrendeling aan | Contextbewuste beveiliging |
+| D1 | **Home Screen Quick Actions** | ✅ Dynamische `shortcutItems`: *Open portal*, *Herlaad*, *Instellingen* via `PortalAppDelegate` | Direct naar functie vanaf het thuisscherm |
+| D2 | **WidgetKit-widget** | ⏳ Volgende stap: klein/medium widget met icoon + status, tik opent de app via `widgetURL` | Altijd zichtbaar op het thuisscherm |
+| D3 | **App Intents / Spotlight** | ✅ `OpenPortalIntent` + `ReloadPortalIntent` + `AppShortcutsProvider` (Siri, Spotlight, Actieknop) | "Open Tufein Portal" vanuit Siri/Spotlight |
+| D4 | **Actieknop (iPhone 15 Pro+)** | ✅ Via `AppShortcuts` te koppelen aan *Open portal* / *Herlaad portal* | Fysieke sneltoets |
+| D5 | **Focus-filters** | ⏳ Optioneel: bij "Thuis"-Focus vergrendeling uit, bij "Weg" aan | Contextbewuste beveiliging |
 
 ---
 
-## Fase E — 2.3: meldingen & verbonden diensten 📋 gepland
+## Fase E — 2.3: meldingen & verbonden diensten ✅ afgerond
 
 | # | Onderdeel | Werk | Aandacht |
 |---|---|---|---|
-| E1 | **ntfy / Umbrel-meldingen** | Abonnement op eigen ntfy-topic (instellbaar, optioneel),推送 van service-alerts | Alleen eigen server, geen derde-partij push; opt-in |
-| E2 | Deep link vanuit melding | Melding bevat `https://start.tufein.cloud/...`, `onOpenURL` opent exact die pagina in de ingelogde WebView | Zelfde allowlist als universal links |
-| E3 | Achtergrond-vernieuwing | `BGAppRefreshTask` voor updatecheck + optionele status-check | iOS beperkt frequentie; niet beloven dat het exact is |
-| E4 | SLA-/health-indicator in widget | Laatst bekende status van Homarr/Pangolin tonen | Alleen lokaal berekenen uit laatste succesvolle load |
+| E1 | **ntfy / Umbrel-meldingen** | ✅ Optionele HTTPS-ntfy-stream (`NtfyMonitor`), lokale iOS-meldingen, aan/uit in Instellingen | Alleen eigen server, geen derde-partij push; opt-in |
+| E2 | Deep link vanuit melding | ✅ Melding met `https://*.tufein.cloud/...` opent exact die pagina in de ingelogde WebView | Zelfde allowlist als universal links |
+| E3 | Achtergrond-vernieuwing | ⏳ `BGAppRefreshTask` voor updatecheck vóór het openen | iOS beperkt frequentie |
+| E4 | SLA-/health-indicator in widget | ⏳ Samen met D2 | Alleen lokaal berekenen uit laatste succesvolle load |
 
 ---
 
-## Fase F — 3.0: meerdere portalen & offline-first 🔭 verkenning
+## Fase F — 3.0: meerdere portalen & offline-first ✅ afgerond
 
-| # | Onderdeel | Vraag om op te lossen |
+| # | Onderdeel | Oplossing in 3.0 |
 |---|---|---|
-| F1 | Meerdere profielen | Eén app voor thuis én bijv. een tweede omgeving: elk profiel eigen cookies, eigen sleutelbos-item, eigen vergrendeling. Hoe wisselen zonder de WebView te herstarten? |
-| F2 | iPad-profiel | Split View / Stage Manager: viewport schaalt mee met de breedte; toetsenbord- en trackpad-navigatie; popover voor deelblad |
-| F3 | Offline-first | Service worker op `start.tufein.cloud` (server-eigendom) + lokale snapshot-append. Hoeveel van Homarr kan echt offline? |
-| F4 | Snelle start 2.0 | snapshot per profiel + verversen alléén bij zichtbare wijziging (bandbreedte) |
-| F5 | Lokale back-up van instellingen | Export/import van instellingen (nooit van wachtwoorden) als JSON |
+| F1 | Meerdere profielen | ✅ `PortalProfile` + `WKWebsiteDataStore(forIdentifier:)` per profiel; gescheiden sleutelbos-items; toevoegen/verwijderen/wisselen in Instellingen → Portalen; alléén https naar `*.tufein.cloud`; "Thuis" blijft bestaan zodat 2.x-login behouden blijft |
+| F2 | iPad-profiel | ✅ Weergavemodus "Automatisch" kiest 1280px op iPad en 430px op iPhone; actiebladen als popover; deelblad verankerd |
+| F3 | Offline-first | ✅ Lokale dashboard-snapshot (snelle start) + automatisch herstel via `NWPathMonitor`; volledige offline-werking vraagt een service worker op de server zelf |
+| F4 | Snelle start 2.0 | ✅ Snapshot na elke geslaagde load, vervaagt bij `didFinish` |
+| F5 | Lokale back-up van instellingen | ⏳ Optioneel: export/import van instellingen (nooit van wachtwoorden) als JSON |
 
 ---
 
