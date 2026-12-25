@@ -38,17 +38,15 @@ struct ReloadPortalIntent: AppIntent {
 
 struct PortalShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
-        [
-            AppShortcut(
-                intent: OpenPortalIntent(),
-                phrases: ["Open \(.applicationName)", "Start \(.applicationName)"],
-                shortTitle: "Open portal",
-                systemImageName: "house"),
-            AppShortcut(
-                intent: ReloadPortalIntent(),
-                phrases: ["Herlaad \(.applicationName)"],
-                shortTitle: "Herlaad portal",
-                systemImageName: "arrow.clockwise"),
-        ]
+        AppShortcut(
+            intent: OpenPortalIntent(),
+            phrases: ["Open \(.applicationName)", "Start \(.applicationName)"],
+            shortTitle: "Open portal",
+            systemImageName: "house")
+        AppShortcut(
+            intent: ReloadPortalIntent(),
+            phrases: ["Herlaad \(.applicationName)"],
+            shortTitle: "Herlaad portal",
+            systemImageName: "arrow.clockwise")
     }
 }
